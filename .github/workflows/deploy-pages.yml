@@ -25,7 +25,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
+          # Do not set cache: npm until package-lock.json is in the repo
 
       - name: Install
         run: npm install --no-audit --no-fund
