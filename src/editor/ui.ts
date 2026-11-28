@@ -1,4 +1,4 @@
-import { listCatalog } from "../core/catalog/registry";
+import { listCatalog, type CatalogEntry } from "../core/catalog/registry";
 import type { CatalogTypeId } from "../core/scene/types";
 import type { SceneDocument } from "../core/scene/Document";
 import type { EditorHost } from "./EditorHost";
@@ -46,7 +46,7 @@ export function mountEditorUI(
   const btnImport = root.querySelector("#btn-import") as HTMLInputElement;
   const status = root.querySelector("#status") as HTMLElement;
 
-  const byCategory = new Map<string, ReturnType<typeof listCatalog>>();
+  const byCategory = new Map<string, CatalogEntry[]>();
   for (const entry of listCatalog()) {
     const list = byCategory.get(entry.category) ?? [];
     list.push(entry);
@@ -69,7 +69,7 @@ export function mountEditorUI(
       btn.textContent = entry.label;
       btn.title = entry.type;
       btn.addEventListener("click", () => {
-        const t = entry.type as CatalogTypeId;
+        const t = entry.type;
         const active = editor.getPlaceType() === t ? null : t;
         editor.setPlaceType(active);
         refresh();

@@ -18,7 +18,6 @@ export type EditorHostCallbacks = {
  * Thin editor layer: pick → gizmo on invisible anchor → snap write-back to SceneDocument.
  */
 export class EditorHost {
-  private readonly scene: Scene;
   private readonly doc: SceneDocument;
   private readonly camera: ArcRotateCamera;
   private readonly cb: EditorHostCallbacks;
@@ -34,7 +33,6 @@ export class EditorHost {
     doc: SceneDocument,
     cb: EditorHostCallbacks,
   ) {
-    this.scene = scene;
     this.camera = camera;
     this.doc = doc;
     this.cb = cb;
