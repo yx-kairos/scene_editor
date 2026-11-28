@@ -1,5 +1,4 @@
 import { listCatalog, type CatalogEntry } from "../core/catalog/registry";
-import type { CatalogTypeId } from "../core/scene/types";
 import type { SceneDocument } from "../core/scene/Document";
 import type { EditorHost } from "./EditorHost";
 
