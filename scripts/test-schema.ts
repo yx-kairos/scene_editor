@@ -1,6 +1,7 @@
 /**
  * Headless schema + catalog smoke test (no WebGL).
  * Run: npm run test:schema
+ * Not part of `tsc` app typecheck (Node APIs); executed by tsx.
  */
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -40,7 +41,6 @@ if (parsed.success) {
 
 assert(listCatalogTypeIds().length >= 15, "catalog lists v0 types");
 
-// Reject unknown keys in params
 const badParams = {
   schema: 1,
   id: "x",
@@ -60,7 +60,6 @@ const badParams = {
 const bad = safeParseSceneJSON(badParams);
 assert(!bad.success, "rejects unknown params keys");
 
-// Reject bad rotY
 const badRot = {
   schema: 1,
   id: "x",
@@ -72,6 +71,6 @@ assert(!safeParseSceneJSON(badRot).success, "rejects non-90° rotY");
 
 if (failed > 0) {
   console.error(`\n${failed} assertion(s) failed`);
-  process.exit(1);
+  throw new Error(`${failed} schema assertion(s) failed`);
 }
 console.log("\nAll schema tests passed.");

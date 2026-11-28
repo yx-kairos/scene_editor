@@ -7,7 +7,7 @@ const cache = new Map<string, StandardMaterial>();
 
 function mat(scene: Scene, key: string, color: Color3, opts?: { alpha?: number }): StandardMaterial {
   const existing = cache.get(key);
-  if (existing && !existing.isDisposed()) {
+  if (existing) {
     return existing;
   }
   const m = new StandardMaterial(key, scene);
@@ -72,9 +72,7 @@ export function logicTrigger(scene: Scene): StandardMaterial {
 /** Call when tearing down a scene to drop material cache entries for that scene. */
 export function clearMaterialCache(): void {
   for (const m of cache.values()) {
-    if (!m.isDisposed()) {
-      m.dispose();
-    }
+    m.dispose();
   }
   cache.clear();
 }
