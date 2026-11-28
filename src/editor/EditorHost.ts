@@ -14,8 +14,22 @@ export type EditorHostCallbacks = {
   onDocumentChange: () => void;
 };
 
+function entityIdFromMesh(mesh: AbstractMesh | null | undefined): string | null {
+  let cur: AbstractMesh | null | undefined = mesh;
+  while (cur) {
+    const meta = cur.metadata as { entityId?: string } | null;
+    if (meta?.entityId) return meta.entityId;
+    const parent = cur.parent;
+    cur =
+      parent && "getClassName" in parent
+        ? (parent as AbstractMesh)
+        : null;
+  }
+  return null;
+}
+
 /**
- * Thin editor layer: pick → gizmo on invisible anchor → snap write-back to SceneDocument.
+ * Thin editor layer: pick → gizmo on anchor → snap write-back to SceneDocument.
  */
 export class EditorHost {
   private readonly doc: SceneDocument;
@@ -26,6 +40,8 @@ export class EditorHost {
   private selectedId: string | null = null;
   private placeType: CatalogTypeId | null = null;
   private dragging = false;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
 
   constructor(
     scene: Scene,
@@ -44,51 +60,73 @@ export class EditorHost {
     this.gizmo.boundingBoxGizmoEnabled = false;
     this.gizmo.usePointerToAttachGizmos = false;
 
-    this.anchor = MeshBuilder.CreateBox("__edit_anchor", { size: 0.4 }, scene);
+    this.anchor = MeshBuilder.CreateBox("__edit_anchor", { size: 0.5 }, scene);
     const mat = new StandardMaterial("__edit_anchor_mat", scene);
     mat.diffuseColor = new Color3(0.2, 0.7, 1);
-    mat.alpha = 0.35;
+    mat.alpha = 0.45;
     this.anchor.material = mat;
     this.anchor.isVisible = false;
     this.anchor.isPickable = false;
 
     const posGizmo = this.gizmo.gizmos.positionGizmo;
     if (posGizmo) {
+      posGizmo.planarGizmoEnabled = false;
       posGizmo.onDragStartObservable.add(() => {
         this.dragging = true;
         this.camera.detachControl();
       });
       posGizmo.onDragEndObservable.add(() => {
         this.dragging = false;
-        this.camera.attachControl(true);
+        this.camera.attachControl(
+          true,
+          false,
+          true,
+        );
         this.commitAnchorToGrid();
       });
     }
 
     scene.onPointerObservable.add((info) => {
-      if (info.type !== PointerEventTypes.POINTERPICK) return;
+      if (info.type === PointerEventTypes.POINTERDOWN) {
+        this.pointerDownX = scene.pointerX;
+        this.pointerDownY = scene.pointerY;
+        return;
+      }
+
+      if (info.type !== PointerEventTypes.POINTERUP) return;
       if (this.dragging) return;
-      const mesh = info.pickInfo?.pickedMesh;
-      if (!mesh) {
+
+      // Ignore camera drag (pan/orbit)
+      const dx = scene.pointerX - this.pointerDownX;
+      const dy = scene.pointerY - this.pointerDownY;
+      if (dx * dx + dy * dy > 16) return;
+
+      const pick = scene.pick(scene.pointerX, scene.pointerY);
+      if (!pick?.hit || !pick.pickedPoint) {
+        if (!this.placeType) this.clearSelection();
+        return;
+      }
+
+      // Place mode: any hit with a point (ground or entity surface)
+      if (this.placeType) {
+        const { gx, gz } = this.doc.worldToGrid(
+          pick.pickedPoint.x,
+          pick.pickedPoint.z,
+        );
+        const created = this.doc.addEntity(this.placeType, gx, gz, 0);
+        this.placeType = null;
+        this.select(created.id);
+        this.cb.onDocumentChange();
+        return;
+      }
+
+      const mesh = pick.pickedMesh;
+      if (!mesh || mesh.name.startsWith("__")) {
         this.clearSelection();
         return;
       }
-      if (mesh.name.startsWith("__") || mesh.name === "helper_grid") return;
 
-      if (this.placeType) {
-        const hit = info.pickInfo?.pickedPoint;
-        if (hit) {
-          const { gx, gz } = this.doc.worldToGrid(hit.x, hit.z);
-          const created = this.doc.addEntity(this.placeType, gx, gz, 0);
-          this.placeType = null;
-          this.select(created.id);
-          this.cb.onDocumentChange();
-        }
-        return;
-      }
-
-      const meta = mesh.metadata as { entityId?: string } | null;
-      const id = meta?.entityId;
+      const id = entityIdFromMesh(mesh);
       if (id) {
         this.select(id);
       } else {
@@ -127,7 +165,7 @@ export class EditorHost {
       return;
     }
     this.selectedId = id;
-    this.anchor.position.set(pos.x, 0.2, pos.z);
+    this.anchor.position.set(pos.x, 0.3, pos.z);
     this.anchor.isVisible = true;
     this.gizmo.attachToMesh(this.anchor);
     this.cb.onSelectionChange(id);
@@ -149,7 +187,7 @@ export class EditorHost {
     this.doc.setGridPosition(this.selectedId, gx, gz);
     const pos = this.doc.entityWorldPos(this.selectedId);
     if (pos) {
-      this.anchor.position.set(pos.x, 0.2, pos.z);
+      this.anchor.position.set(pos.x, 0.3, pos.z);
     }
     this.cb.onDocumentChange();
   }

@@ -35,7 +35,18 @@ export function createEditorScene(engine: Engine): EditorScene {
   hemi.intensity = 0.95;
   hemi.groundColor = new Color3(0.15, 0.15, 0.18);
 
-  // Infinite-looking helper grid (visual only, not an entity)
+  // Invisible pick plane — reliable hit target for place / empty click
+  const pickGround = MeshBuilder.CreateGround(
+    "__pick_ground",
+    { width: GRID_SIZE * 40, height: GRID_SIZE * 40, subdivisions: 1 },
+    scene,
+  );
+  pickGround.position.y = -0.05;
+  pickGround.isPickable = true;
+  pickGround.visibility = 0;
+  pickGround.isVisible = true;
+
+  // Visual grid (not required for picking)
   const grid = MeshBuilder.CreateGround(
     "helper_grid",
     { width: GRID_SIZE * 24, height: GRID_SIZE * 24, subdivisions: 24 },
