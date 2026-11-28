@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "id": "demo_block",
+  "title": "演示街区",
+  "grid": 16,
+  "spawns": {
+    "player": { "gx": 0, "gz": 0, "rotY": 0 }
+  },
+  "entities": [
+    { "id": "g_0_0", "type": "ground_grass", "gx": -1, "gz": -1, "rotY": 0 },
+    { "id": "g_1_0", "type": "ground_grass", "gx": 0, "gz": -1, "rotY": 0 },
+    { "id": "g_2_0", "type": "ground_grass", "gx": 1, "gz": -1, "rotY": 0 },
+    { "id": "g_3_0", "type": "ground_plaza", "gx": 2, "gz": -1, "rotY": 0 },
+
+    { "id": "r_0", "type": "road_end", "gx": 0, "gz": 0, "rotY": 180 },
+    { "id": "r_1", "type": "road_straight", "gx": 0, "gz": 1, "rotY": 0, "params": { "marking": "dashed" } },
+    { "id": "r_2", "type": "road_t", "gx": 0, "gz": 2, "rotY": 0 },
+    { "id": "r_3", "type": "road_straight", "gx": 1, "gz": 2, "rotY": 90, "params": { "marking": "solid" } },
+    { "id": "r_4", "type": "road_corner", "gx": 2, "gz": 2, "rotY": 0 },
+    { "id": "r_5", "type": "road_straight", "gx": 2, "gz": 1, "rotY": 0 },
+    { "id": "r_6", "type": "road_cross", "gx": 2, "gz": 0, "rotY": 0 },
+
+    { "id": "b_a", "type": "bldg_2f", "gx": -1, "gz": 1, "rotY": 0, "params": { "facade": "brick" } },
+    { "id": "b_b", "type": "bldg_3f", "gx": -1, "gz": 2, "rotY": 90, "params": { "facade": "concrete" } },
+    { "id": "b_c", "type": "bldg_1f", "gx": 1, "gz": 1, "rotY": 0, "params": { "facade": "plaster" } },
+
+    { "id": "p_light_1", "type": "prop_streetlight", "gx": 1, "gz": 0, "rotY": 0, "params": { "lit": true } },
+    { "id": "p_bin_1", "type": "prop_bin", "gx": 1, "gz": 3, "rotY": 0 },
+    { "id": "p_bench_1", "type": "prop_bench", "gx": 3, "gz": 1, "rotY": 90 },
+
+    { "id": "sp_1", "type": "spawn_player", "gx": 0, "gz": 0, "rotY": 0 },
+    { "id": "tr_1", "type": "trigger_box", "gx": 2, "gz": -1, "rotY": 0, "params": { "action": "enter_plaza" } }
+  ]
+}
