@@ -1,6 +1,6 @@
 # scene_editor — 项目唯一文档
 
-> 最后更新：2026-11-29（P0–P5 闭环 + AI 出图管道实弹验证 + cell-overlap 契约 + 删路邻居重排 + 地图列表页，§15.1–15.5 全部完成，主线无欠账；详见 §14/§15）  
+> 最后更新：2026-11-29（P0–P5 闭环 + AI 出图管道实弹验证 + cell-overlap 契约 + 删路邻居重排（含 palette 替换） + 地图列表页 + **模型编辑器 MVP（§15.6）**；详见 §14/§15）  
 > 适用对象：本项目维护者与 AI 编码助手  
 > **仓库里只维护这一份说明文档。** 不新增 README / PLAN / 其它 `.md`（代码旁注释除外）。  
 > **新会话必读顺序：§0 → §1 → §14 → §15（待办） → §16（踩坑速查）。**
@@ -105,6 +105,7 @@ type SceneJSON = {
   title: string;
   grid: 16;                // 固定；写死便于校验
   entities: EntityInstance[];
+  models?: ModelDef[];     // 内嵌参数化模型配方（model_ref 渲染源，地图自包含）
   spawns?: {
     player?: { gx: number; gz: number; rotY?: 0 | 90 | 180 | 270 };
   };
@@ -204,25 +205,33 @@ src/
   core/
     scene/
       types.ts            # SceneJSON 类型 + GRID_SIZE + gridToWorld
-      schema.ts           # Zod schema（单一真相，含重复 id 校验）
+      schema.ts           # Zod schema（单一真相，含重复 id 校验 + 内嵌 models）
       loadScene.ts        # 参考消费方：校验 + 逐实体经工厂生成（游戏加载地图照它抄）
       exportScene.ts      # sceneToPrettyJSON（导出前再过一遍 schema）
       validate.ts         # validateMap()：格式契约可执行校验（AI 管道把关入口）
       retile.ts           # 道路自动重排纯函数（接口掩码/重选型/删路收缩为 stub；host 可 mock 可无头测试）
       Document.ts         # SceneDocument：内存文档、撤销栈、图层替换、网格增删改
+    models/
+      types.ts            # ModelDef 参数化配方类型（原语 parts + 参数绑定 NumOrBinding）
+      schema.ts           # ModelDef Zod 契约（id/layer/category/params/parts）
+      evaluate.ts         # 纯函数求值：默认值←实例覆盖，绑定解析（headless 可测）
     catalog/
-      registry.ts         # CatalogEntry 表（含 connections/paramDefs/layer）+ re-export
+      registry.ts         # CatalogEntry 表（含 connections/paramDefs/layer）+ re-export；model_ref 静态 entry
       types.ts            # CATALOG_TYPE_IDS、Connections、rotateConnections、ParamDef
       autoTile.ts         # pickRoadType(mask)：接口掩码 → 零件+rotY（AI 铺路地基）
     factory/
       roads.ts            # 接口驱动的道路几何（中心垫+臂+人行道+标线）
       ground.ts / buildings.ts / props.ts / logic.ts
-      materials.ts        # 按 Scene 隔离的材质缓存（WeakMap）
+      composite.ts        # model_ref 工厂：evaluate → TransformNode + 逐部件 mesh
+      materials.ts        # 按 Scene 隔离的材质缓存（WeakMap）+ flatColorMat(hex)
     net/
       scenesApi.ts        # Supabase：fetchSceneRow / saveSceneRow / isScenesApiConfigured
+      modelsApi.ts        # Supabase models 表：fetchModelRow / saveModelRow / listModelRows
   editor/
     EditorHost.ts         # 拾取、Gizmo 吸附、智能道路画线、快捷键
-    ui.ts                 # 面板 DOM：零件库、Inspector、撤销/重做、导入导出、云端
+    ui.ts                 # 面板 DOM：零件库、Inspector、撤销/重做、导入导出、云端、自定义模型
+    ModelDocument.ts      # 模型编辑器文档：ModelDef 快照撤销 + 预览参数
+    modelUi.ts            # 模型编辑器面板：原语库/部件/参数滑杆/绑定/模型库
   engine/
     createEngine.ts
     createScene.ts        # 相机/光/基底地面/辅助格（helpers 开关）
@@ -280,6 +289,23 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **RLS 现状 = 匿名可读写**（用户拍板，v1 自用）。将来要收紧：drop 后两条 insert/update policy 即变只读。  
 - **没有 delete policy**：anon 删不掉行（DELETE 静默 0 行）。清行要走 Supabase Dashboard（Table Editor 手删）或 Management API token（`sbp_...`，用完 revoke）。
 - Management API 操作（远程执行 SQL）需要用户提供的 Personal Access Token（`sbp_...`，Dashboard → Account → Access Tokens 生成）；token 不进仓库、不进本文。
+- **models 表（模型编辑器库，2026-11-29 新增，SQL 由维护者在 Dashboard 执行）**：
+
+```sql
+create table public.models (
+  id text primary key,           -- modelId
+  title text not null,
+  category text not null default 'custom',   -- 冗余索引（palette 免拉 jsonb）
+  schema_version int not null default 1,
+  data jsonb not null,           -- 完整 ModelDef 配方
+  published boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table public.models enable row level security;
+create policy "read published" on public.models for select to anon using (published = true);
+create policy "anon insert"   on public.models for insert to anon with check (true);
+create policy "anon update"   on public.models for update to anon using (true) with check (true);
+```
 
 ### 9.2 客户端
 
@@ -380,7 +406,15 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** **黑屏归因修正**：IAB/嵌入式环境里 Play 黑屏的主因是**面板遮挡时 Chromium 停发 rAF**（页内 fps 探针实测 0 帧、零报错），几何生成耗时是次要因素；判黑屏先探 fps，别急着定性成 bug。  
 - **2026-11-29** **prompt 补「输出前自查」段（§15.1 打磨）**：来自真实出图失败复盘的 4 条硬规则——先列道路占格清单（任何 base 不得落路格）、逐接口指空检查（广场/建筑不算道路）、base 按 (gx,gz) 分组查 cell-overlap、贴边道路用 road_end。目录表仍动态生成，自查属方法论不触「禁止手写目录」红线。  
 - **2026-11-29** **管道第四轮实弹（规模测试）**：`ai_city_district_01`（三横三纵城区 15×15，253 实体 = 81 路格 9 十字 12 贴边端点 + 144 填格 + 28 overlay），自查方法生效后**第 1 轮通过**，入库；云端 7 图。此图为最大图，兼作 §15.3 chunk 烘焙的性能观察样本（未到 500 阈值，暂不动）。  
-- **2026-11-29** **§15.4 已知边界补完（palette 替换重排）**：`Document.addEntity` 换掉同格道路时，在新实体落位后重排四邻（邻居看最终状态：新路参与组网、草地/广场缺口收成指向缺口的 stub）；整步操作收进一个 undo frame（含外层 stroke 保护，修掉旧实现替换路径吞两个 undo 步的小疣）。headless 新增「封口十字被 road_straight 替换」用例（2 个孤立臂收口、E/W 直线保留、结果过 validateMap）。
+- **2026-11-29** **§15.4 已知边界补完（palette 替换重排）**：`Document.addEntity` 换掉同格道路时，在新实体落位后重排四邻（邻居看最终状态：新路参与组网、草地/广场缺口收成指向缺口的 stub）；整步操作收进一个 undo frame（含外层 stroke 保护，修掉旧实现替换路径吞两个 undo 步的小疣）。headless 新增「封口十字被 road_straight 替换」用例（2 个孤立臂收口、E/W 直线保留、结果过 validateMap）。  
+- **2026-11-29** **模型编辑器模块落地（维护者拍板：四件套原语+轮廓拉伸 / 模型级+实例级参数 / 云库+内嵌双轨 / 低多边形基调）**：
+  1. **契约**：新增 `core/models/`（ModelDef Zod 契约 + 纯函数 evaluate）——模型 = 参数化配方数据（primitives + `NumOrBinding` 绑定 `{param,mult,add}`），不是几何文件；SceneJSON 增可选 `models` 内嵌（地图自包含、离线/fixture 兼容），红线「不存顶点缓冲」不破。
+  2. **注册**：第 16 个静态类型 `model_ref`（注册表保持冻结，不走动态注册）；`FactoryContext` 增可选 `models` map；palette「自定义模型」分类 = 云端库（点选即内嵌进地图）+ 当前图内嵌列表。
+  3. **校验**：validateMap 新增 `model-missing` / `model-param-unknown` / `model-eval`（内嵌配方逐个求值兜底），cell-overlap 按**有效 layer**（model_ref 从其 ModelDef 解析）。
+  4. **编辑器**：`model.html` 第三入口 + `ModelEditorApp/ModelDocument/modelUi`——原语库、部件列表、参数滑杆实时预览、数值字段 ƒ 绑定、position/rotation gizmo（0.25m/5° 吸附）、撤销重做、导出导入、云端库；`modelsApi.ts` 镜像 scenesApi（models 表 SQL 见 §9.1）。
+  5. **实例级参数**：同一模型不同实例可覆盖参数（演示图两座塔 floors=2/4 高度不同）；Inspector 对 model_ref 按 ModelDef.paramDefs 出表单。
+  6. **E2E 实弹**：`ai_model_demo_01`（10 实体）内嵌配方入库 → 云端拉回 → Play 双塔渲染（fps≈37）。实弹揪出两个真 bug 并修复：evaluate 漏解析 **pos 绑定**（屋顶悬空——roof pos.y 绑 floors 是核心用法，schema 补 pos 可绑定 + evaluate 补 resolveNum3）；模型编辑器 Inspector 对缺 rot 字段的部件路径读写崩溃（路径守卫 + 默认部件补 rot）。
+  7. **AI 管道**：prompt 增补「暂勿凭空生成 model_ref」（配方不可凭空编造）；AI 产配方留待后续条目。
 
 ---
 
@@ -401,15 +435,16 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 ## 14. 当前状态（截至 2026-11-29，交接快照）
 
-- **P0–P5 + §15.1–15.5 全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- **云端现有七张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）——后五张为 2026-11-29 多轮管道实弹产物。地图总入口：`/list.html`。  
-- 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
+- **P0–P5 + §15.1–15.5 + §15.6（模型编辑器 MVP）全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
+- **云端现有八张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）、`ai_model_demo_01`（模型编辑器演示：内嵌参数化塔楼配方，双实例 floors=2/4）——后六张为 2026-11-29 管道/模型实弹产物。地图总入口：`/list.html`。  
+- 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**；palette 压路同样重排）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）、自定义模型摆放（palette「自定义模型」→ Inspector 出模型参数表单）。  
+- **模型编辑器**：`/model.html`（`?modelId=` 载入库中模型）。原语五件套、参数绑定、实时预览、撤销、导出导入、云端库。**待办**：models 云表 SQL（§9.1）未执行前模型库列表报错（内嵌/离线不受影响）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
 - 质量门：`npm run typecheck`（src + scripts 双 tsconfig）/ `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
 - 代码全部在 `main` 并已推送 `origin/main`（主题 commit 分组，每个可独立编译）；`.env` 不入库。  
 - 本仓库**暂不上线、无 CI**；RLS 匿名可读+可写、**无 delete**（清行走 Dashboard；见 §9.1）。  
-- 本地运行：`npm install` → `npm run dev`（默认 5173）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。  
+- 本地运行：`npm install` → `npm run dev`（默认 5173）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`；模型编辑器：`/model.html`。  
 - **AI 出图管道用法**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验；失败末行有机器可读 JSON 喂回 LLM 重试）。  
 - **唯一待人工确认**（10 秒）：删路重排的逻辑/接线已被 headless 测试与代码评审覆盖，但真机鼠标链路未自动化——编辑器里画 3 格路、删中间一格，两条 stub 应指向缺口。
 
@@ -449,12 +484,18 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 - `/list.html`：id/title/updated_at 倒序表格，试玩/编辑直达；`vite build` 已加 list 入口。
 
-### 15.6 新零件（需求出现才做）
+### 15.6 模型编辑器（✅ 2026-11-29 MVP 落地）
+
+- 已完成：参数化配方契约（`core/models/`）+ `model_ref` 类型 + 复合工厂 + validateMap 模型检查 + `/model.html` 编辑器 + 地图编辑器 palette/Inspector 接入 + `modelsApi`（models 表 SQL 见 §9.1，**表未建时仅模型库列表报错，内嵌/离线路径不受影响**）。
+- 实例级参数可用：palette 摆放 → Inspector 按模型声明出表单 → 同图多变体（见 `ai_model_demo_01` 双塔）。
+- **后续条目（需求出现再做）**：多格 footprint 模型（并入多格建筑立项）；AI 产配方（另立 prompt，当前 prompt 已禁 AI 凭空造 model_ref）；`glb_prop` 英雄道具入口（小体积、非主路径）；scale gizmo / 布尔运算 / 贴图材质。
+
+### 15.7 新零件（需求出现才做）
 
 - `bldg_shop` 等：只改 catalog + factory + schema 枚举 + 测试，管道不变。  
 - 多格建筑（2×2/L 形）：**影响 schema**（footprint 字段）与占格检测，需求出现再立项。
 
-### 15.7 杂项
+### 15.8 杂项
 
 - ✅ 2026-11-29 Play 相机构图已改：目标点=实体包围盒中心（原为均值中心，会被密集区拉偏）、半径随包围盒对角线缩放（clamp 70–600，上限同步放宽）、beta 压平至 π/2.6 斜俯视；编辑器相机不变。
 - 构建产物 1.4MB（gzip 345KB）：上线前可代码分割（Play 不打编辑器代码），暂无压力。  
