@@ -398,7 +398,7 @@ const towerModel = {
   ],
   parts: [
     { id: "body", kind: "box", pos: [0, 5.25, 0], size: [12, { param: "floors", mult: 3.5 }, 12], color: "#c85a3a" },
-    { id: "roof", kind: "cone", pos: [0, 12, 0], diameter: 9, height: 3, color: "#3a4b57", visibleIf: { param: "hasRoof", equals: true } },
+    { id: "roof", kind: "cone", pos: [0, { param: "floors", mult: 3.5, add: 1.5 }, 0], diameter: 9, height: 3, color: "#3a4b57", visibleIf: { param: "hasRoof", equals: true } },
   ],
 } as const;
 
@@ -454,6 +454,9 @@ const towerModel = {
   const noRoof = evaluateModelDef(def, { hasRoof: false });
   const nr0 = noRoof[0];
   assert(noRoof.length === 1 && nr0?.id === "body", `visibleIf=false drops the roof (${noRoof.length} parts)`);
+  const floors4 = evaluateModelDef(def, { floors: 4 });
+  const roof4 = floors4.find((p) => p.id === "roof");
+  assert(roof4?.kind === "cone" && roof4.pos[1] === 15.5, `pos binding follows floors: 4×3.5+1.5=15.5 (got ${roof4?.kind === "cone" ? roof4.pos[1] : "?"})`);
 }
 
 {

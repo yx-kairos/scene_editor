@@ -103,9 +103,10 @@ export function evaluateModelDef(
   for (const part of def.parts) {
     if (!visible(part, params)) continue;
     const rot = resolveVec3(part.rot, params) ?? [0, 0, 0];
+    const pos = resolveNum3(part.pos, params);
     switch (part.kind) {
       case "box": {
-        out.push({ id: part.id, kind: part.kind, pos: part.pos, rot, color: part.color, size: resolveNum3(part.size, params) });
+        out.push({ id: part.id, kind: part.kind, pos, rot, color: part.color, size: resolveNum3(part.size, params) });
         break;
       }
       case "cylinder": {
@@ -113,14 +114,14 @@ export function evaluateModelDef(
         const height = resolveNum(part.height, params);
         const diameterTop = part.diameterTop !== undefined ? resolveNum(part.diameterTop, params) : diameter;
         out.push({
-          id: part.id, kind: part.kind, pos: part.pos, rot, color: part.color,
+          id: part.id, kind: part.kind, pos, rot, color: part.color,
           diameter, diameterTop, height, tess: part.tess ?? 12,
         });
         break;
       }
       case "cone": {
         out.push({
-          id: part.id, kind: part.kind, pos: part.pos, rot, color: part.color,
+          id: part.id, kind: part.kind, pos, rot, color: part.color,
           diameter: resolveNum(part.diameter, params),
           height: resolveNum(part.height, params),
           tess: part.tess ?? 12,
@@ -129,14 +130,14 @@ export function evaluateModelDef(
       }
       case "sphere": {
         out.push({
-          id: part.id, kind: part.kind, pos: part.pos, rot, color: part.color,
+          id: part.id, kind: part.kind, pos, rot, color: part.color,
           diameter: resolveNum(part.diameter, params),
         });
         break;
       }
       case "extrude": {
         out.push({
-          id: part.id, kind: part.kind, pos: part.pos, rot, color: part.color,
+          id: part.id, kind: part.kind, pos, rot, color: part.color,
           profile: part.profile.map((p) => [p[0], p[1]] as Vec2),
           depth: resolveNum(part.depth, params),
         });

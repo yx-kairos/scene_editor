@@ -24,7 +24,8 @@ const numOrBinding = z.union([
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const partBase = {
   id: z.string().min(1).max(64),
-  pos: vec3,
+  /** Position components may bind to params (e.g. a roof following floors). */
+  pos: z.tuple([numOrBinding, numOrBinding, numOrBinding]),
   rot: vec3.optional(),
   color: hexColor,
   visibleIf: z
