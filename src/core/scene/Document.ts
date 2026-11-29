@@ -128,9 +128,11 @@ export class SceneDocument {
     rotY: RotY = 0,
     params?: EntityParams,
   ): EntityInstance {
-    this.pushUndo();
     const entry = getCatalogEntry(type);
+    const outerFrameOpen = this.undoFrame !== null;
+    if (!outerFrameOpen) this.openUndoFrame();
     // Base layer owns the cell: placing a new base part replaces the old one.
+    let roadLeft = false;
     if (entry.layer === "base") {
       const conflicts = this.data.entities.filter(
         (e) =>
@@ -139,6 +141,7 @@ export class SceneDocument {
           getCatalogEntry(e.type).layer === "base",
       );
       for (const c of conflicts) {
+        if (c.type.startsWith("road_")) roadLeft = true;
         this.removeEntity(c.id);
       }
     }
@@ -152,6 +155,12 @@ export class SceneDocument {
     };
     this.data.entities.push(entity);
     this.spawnMesh(entity);
+    // A road just left this cell (replaced by a base): re-tile its four
+    // neighbors so the network never keeps stale shapes — same guarantee
+    // as deletion (§15.4). Runs after the new entity lands so neighbors
+    // see the final state (a new road counts, a grass/plaza gap gets stubs).
+    if (roadLeft) this.retileRoadNeighborsOf(gx, gz);
+    if (!outerFrameOpen) this.closeUndoFrame();
     return entity;
   }
 

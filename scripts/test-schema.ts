@@ -288,6 +288,52 @@ function road(gx: number, gz: number, type: CatalogTypeId, rotY: RotY): EntityIn
   assert(intact.changeCalls === 0, `intact network retiling is a no-op (${intact.changeCalls} calls)`);
 }
 
+{
+  // Replace-path retiling (§15.4 known edge, now fixed): a palette road
+  // replacing the cross in a capped cross — neighbors re-tile against the
+  // NEW part. E/W arms keep their straights (the new straight connects),
+  // N/S arms shrink to cap stubs; result stays a legal map.
+  const replaced = new StubRoads([
+    road(-2, 0, "road_end", 270),
+    road(-1, 0, "road_straight", 90),
+    road(0, 0, "road_cross", 0),
+    road(1, 0, "road_straight", 90),
+    road(2, 0, "road_end", 90),
+    road(0, -2, "road_end", 180),
+    road(0, -1, "road_straight", 0),
+    road(0, 1, "road_straight", 0),
+    road(0, 2, "road_end", 0),
+  ]);
+  replaced.roads.delete("r_0_0");
+  replaced.roads.set("r_0_0", road(0, 0, "road_straight", 90));
+  retileRoadNeighborsOf(replaced, 0, 0);
+  const north = replaced.roads.get("r_0_-1");
+  const south = replaced.roads.get("r_0_1");
+  const west = replaced.roads.get("r_-1_0");
+  const east = replaced.roads.get("r_1_0");
+  assert(
+    north?.type === "road_end" && north.rotY === 0,
+    `north arm shrinks to road_end facing its cap (got ${north?.type} rotY=${north?.rotY})`,
+  );
+  assert(
+    south?.type === "road_end" && south.rotY === 180,
+    `south arm shrinks to road_end facing its cap (got ${south?.type} rotY=${south?.rotY})`,
+  );
+  assert(
+    west?.type === "road_straight" && west.rotY === 90 && east?.type === "road_straight" && east.rotY === 90,
+    `E/W arms keep their straights beside the new road`,
+  );
+  assert(replaced.changeCalls === 2, `replace retile touches exactly the 2 orphaned arms (${replaced.changeCalls})`);
+  const replacedLegality = validateMap({
+    schema: 1,
+    id: "x",
+    title: "x",
+    grid: 16,
+    entities: replaced.toEntities(),
+  });
+  assert(replacedLegality.ok, `replaced network passes validateMap: ${replacedLegality.issues.map((i) => i.message).join("; ") || "clean"}`);
+}
+
 // --- Auto-tiling: every interface mask picks the right part + rotY ---
 
 const ALL_MASKS: ReadonlyArray<Connections> = (() => {
