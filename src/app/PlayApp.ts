@@ -67,13 +67,22 @@ export function startPlayApp(
 function frameContent(sceneData: SceneJSON, camera: ArcRotateCamera): void {
   const entities = sceneData.entities;
   if (entities.length === 0) return;
-  let cx = 0;
-  let cz = 0;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  let maxZ = Number.NEGATIVE_INFINITY;
   for (const e of entities) {
-    cx += e.gx;
-    cz += e.gz;
+    if (e.gx < minX) minX = e.gx;
+    if (e.gx > maxX) maxX = e.gx;
+    if (e.gz < minZ) minZ = e.gz;
+    if (e.gz > maxZ) maxZ = e.gz;
   }
-  cx = (cx / entities.length) * GRID_SIZE;
-  cz = (cz / entities.length) * GRID_SIZE;
+  const cx = ((minX + maxX) / 2) * GRID_SIZE;
+  const cz = ((minZ + maxZ) / 2) * GRID_SIZE;
+  // §15.7 相机构图：半径随地图尺寸缩放、视角压平成斜俯视（编辑器相机不变）
+  const diagonal = Math.hypot((maxX - minX + 1) * GRID_SIZE, (maxZ - minZ + 1) * GRID_SIZE);
+  camera.upperRadiusLimit = 600;
+  camera.beta = Math.PI / 2.6;
+  camera.radius = Math.min(600, Math.max(70, diagonal * 1.1));
   camera.setTarget(camera.getTarget().copyFromFloats(cx, 0, cz));
 }
