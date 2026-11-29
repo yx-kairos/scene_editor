@@ -377,7 +377,10 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** **§15.7 Play 相机构图完成**：`frameContent` 由「均值中心 + 继承编辑器相机」改为「包围盒中心 + 对角线缩放半径（clamp 70–600）+ beta=π/2.6 斜俯视」；编辑器相机不受影响。  
 - **2026-11-29** **scripts 类型检查补齐（消 §16 坑）**：新增 `tsconfig.scripts.json`（strict 全开同 src），`@types/node` 装了但**仅被 scripts tsconfig 引用**——当年「不装 @types/node」的禁令本意是保护 src 浏览器类型，此处按本意收窄而非推翻；顺带修掉 `import-map.ts` 里 `value[0]` 可能 undefined 的真 bug（其余 20+ 条报错全是缺 node 类型的下游噪音，装上即消）；`npm run typecheck` 与 `build` 现在双 tsconfig 全查。  
 - **2026-11-29** **管道第三轮实弹**：`ai_lakeside_park_01`（湖畔公园 62 实体，corner 链 + 双断头观景点）与 `ai_suburb_culdesac_01`（郊区 79 实体，5 个 T 口 + 6 条 cul-de-sac）入库，云端 6 图。公园图首稿经手查接口发现 plaza 压 T 口 + T 接口指空两处错，重写 1 轮后通过——「生成 → 校验 → 修 → 重试」回路按设计发挥作用。  
-- **2026-11-29** **黑屏归因修正**：IAB/嵌入式环境里 Play 黑屏的主因是**面板遮挡时 Chromium 停发 rAF**（页内 fps 探针实测 0 帧、零报错），几何生成耗时是次要因素；判黑屏先探 fps，别急着定性成 bug。
+- **2026-11-29** **黑屏归因修正**：IAB/嵌入式环境里 Play 黑屏的主因是**面板遮挡时 Chromium 停发 rAF**（页内 fps 探针实测 0 帧、零报错），几何生成耗时是次要因素；判黑屏先探 fps，别急着定性成 bug。  
+- **2026-11-29** **prompt 补「输出前自查」段（§15.1 打磨）**：来自真实出图失败复盘的 4 条硬规则——先列道路占格清单（任何 base 不得落路格）、逐接口指空检查（广场/建筑不算道路）、base 按 (gx,gz) 分组查 cell-overlap、贴边道路用 road_end。目录表仍动态生成，自查属方法论不触「禁止手写目录」红线。  
+- **2026-11-29** **管道第四轮实弹（规模测试）**：`ai_city_district_01`（三横三纵城区 15×15，253 实体 = 81 路格 9 十字 12 贴边端点 + 144 填格 + 28 overlay），自查方法生效后**第 1 轮通过**，入库；云端 7 图。此图为最大图，兼作 §15.3 chunk 烘焙的性能观察样本（未到 500 阈值，暂不动）。  
+- **2026-11-29** **§15.4 已知边界补完（palette 替换重排）**：`Document.addEntity` 换掉同格道路时，在新实体落位后重排四邻（邻居看最终状态：新路参与组网、草地/广场缺口收成指向缺口的 stub）；整步操作收进一个 undo frame（含外层 stroke 保护，修掉旧实现替换路径吞两个 undo 步的小疣）。headless 新增「封口十字被 road_straight 替换」用例（2 个孤立臂收口、E/W 直线保留、结果过 validateMap）。
 
 ---
 
@@ -399,7 +402,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ## 14. 当前状态（截至 2026-11-29，交接快照）
 
 - **P0–P5 + §15.1–15.5 全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- **云端现有六张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）、`ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）、`ai_town_center_01`（AI 环路+主街小镇中心，93 实体）、`ai_downtown_01`（AI 双街网格中心区，86 实体）、`ai_lakeside_park_01`（AI 湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（AI 郊区死胡同住宅区，79 实体）——后四张为 2026-11-29 两轮管道实弹产物。地图总入口：`/list.html`。  
+- **云端现有七张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）——后五张为 2026-11-29 多轮管道实弹产物。地图总入口：`/list.html`。  
 - 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
@@ -439,7 +442,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ### 15.4 删除道路后的邻居重排（✅ 2026-11-29 完成）
 
 - 已落地：retile 逻辑下沉 `core/scene/retile.ts` 纯函数；删除（Del/按钮）经 `removeEntityRetilingRoads` 自动重排四邻、一步撤销；空掩码收缩为指向缺口的 road_end stub。测试覆盖三场景 + validateMap 终检。
-- 已知边界：palette 用 base **替换**同格道路的路径不触发重排（原行为）。
+- ✅ 已知边界已补完（2026-11-29）：palette 用 base **替换**同格道路的路径现在也重排四邻（`addEntity` 内收进同一 undo 步），headless 有「封口十字被 road_straight 替换」用例。
 - 待人工顺手确认（headless 已验、真机鼠标链路未自动化，见 §16 末行）：画 3 格路删中间格，两条 stub 应指向缺口。
 
 ### 15.5 地图列表页（✅ 2026-11-29 完成）
