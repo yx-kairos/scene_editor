@@ -260,7 +260,6 @@ export function mountModelUI(
         doc.setParams((doc.def.params ?? []).filter((d) => d.key !== p.key));
       });
       row.appendChild(label);
-      let control: HTMLInputElement | HTMLSelectElement;
       if (p.type === "number") {
         const slider = document.createElement("input");
         slider.type = "range";
@@ -278,7 +277,6 @@ export function mountModelUI(
         });
         row.appendChild(slider);
         row.appendChild(val);
-        control = slider;
       } else if (p.type === "enum") {
         const sel = document.createElement("select");
         for (const o of p.options) {
@@ -290,22 +288,34 @@ export function mountModelUI(
         sel.value = typeof doc.preview[p.key] === "string" ? String(doc.preview[p.key]) : p.default;
         sel.addEventListener("change", () => doc.setPreviewValue(p.key, sel.value));
         row.appendChild(sel);
-        control = sel;
       } else {
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = typeof doc.preview[p.key] === "boolean" ? Boolean(doc.preview[p.key]) : p.default;
         cb.addEventListener("change", () => doc.setPreviewValue(p.key, cb.checked));
         row.appendChild(cb);
-        control = cb;
       }
-      void control;
       row.appendChild(del);
       paramsList.appendChild(row);
     }
   }
 
-  function bindingEditor(part: ModelPart, path: string, current: NumOrBinding | undefined): HTMLElement {
+  /**
+   * Clone-edit-replace: every inspector edit goes through a fresh clone so
+   * replacePart's undo snapshot captures the PRE-mutation state (direct
+   * edits on the live part would make the edit un-undoable).
+   */
+  function editPart(partId: string, fn: (clone: ModelPart) => void): void {
+    if (doc.selection !== partId) return;
+    const cur = doc.selectedPart();
+    if (!cur) return;
+    const clone = structuredClone(cur) as ModelPart;
+    fn(clone);
+    doc.replacePart(clone);
+    refresh();
+  }
+
+  function bindingEditor(partId: string, path: string): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "bind-row";
     const numParams = (doc.def.params ?? []).filter((p) => p.type === "number");
@@ -331,18 +341,19 @@ export function mountModelUI(
     apply.textContent = "绑定";
     apply.addEventListener("click", () => {
       if (!paramSel.value) return;
-      setNumericField(part, path, { param: paramSel.value, mult: Number(multIn.value) || 1, add: Number(addIn.value) || 0 });
-      doc.replacePart(part);
-      refresh();
+      editPart(partId, (clone) => {
+        setNumericField(clone, path, { param: paramSel.value, mult: Number(multIn.value) || 1, add: Number(addIn.value) || 0 });
+      });
     });
     const unbind = document.createElement("button");
     unbind.className = "pal-x wide";
     unbind.textContent = "解除";
     unbind.addEventListener("click", () => {
-      const value = typeof current === "object" && current !== null ? resolveBindingValue(doc, current) : (current ?? 0);
-      setNumericField(part, path, value);
-      doc.replacePart(part);
-      refresh();
+      editPart(partId, (clone) => {
+        const cur = getNumericField(clone, path);
+        const value = typeof cur === "object" && cur !== null ? resolveBindingValue(doc, cur) : typeof cur === "number" ? cur : 0;
+        setNumericField(clone, path, value);
+      });
     });
     wrap.appendChild(paramSel);
     wrap.appendChild(multIn);
@@ -369,9 +380,9 @@ export function mountModelUI(
     const shown = typeof current === "object" && current !== null ? resolveBindingValue(doc, current) : (current ?? 0);
     inp.value = String(shown);
     inp.addEventListener("change", () => {
-      setNumericField(part, path, Number(inp.value));
-      doc.replacePart(part);
-      refresh();
+      editPart(part.id, (clone) => {
+        setNumericField(clone, path, Number(inp.value));
+      });
     });
     const bindBtn = document.createElement("button");
     bindBtn.className = "pal-x bind-btn";
@@ -383,7 +394,7 @@ export function mountModelUI(
         existing.remove();
         return;
       }
-      const editor = bindingEditor(structuredClone(part), path, current);
+      const editor = bindingEditor(part.id, path);
       row.parentElement?.insertBefore(editor, row.nextSibling);
     });
     row.appendChild(span);
@@ -413,9 +424,10 @@ export function mountModelUI(
       tessRow.className = "insp-row";
       tessRow.innerHTML = `<span>棱数</span><input id="tess-in" type="number" min="3" max="64" value="${part.tess ?? 12}" />`;
       tessRow.querySelector("input")?.addEventListener("change", (ev) => {
-        part.tess = Math.max(3, Math.min(64, Number((ev.target as HTMLInputElement).value) || 12));
-        doc.replacePart(part);
-        refresh();
+        editPart(part.id, (clone) => {
+          if (clone.kind !== "cylinder") return;
+          clone.tess = Math.max(3, Math.min(64, Number((ev.target as HTMLInputElement).value) || 12));
+        });
       });
       inspector.appendChild(tessRow);
     }
@@ -440,9 +452,10 @@ export function mountModelUI(
         const zIn = document.createElement("input");
         zIn.type = "number"; zIn.step = "0.25"; zIn.value = String(pz);
         const commit = () => {
-          part.profile[i] = [Number(xIn.value) || 0, Number(zIn.value) || 0];
-          doc.replacePart(part);
-          refresh();
+          editPart(part.id, (clone) => {
+            if (clone.kind !== "extrude") return;
+            clone.profile[i] = [Number(xIn.value) || 0, Number(zIn.value) || 0];
+          });
         };
         xIn.addEventListener("change", commit);
         zIn.addEventListener("change", commit);
@@ -450,10 +463,11 @@ export function mountModelUI(
         del.className = "pal-x";
         del.textContent = "✕";
         del.addEventListener("click", () => {
-          if (part.profile.length <= 3) return;
-          part.profile.splice(i, 1);
-          doc.replacePart(part);
-          refresh();
+          editPart(part.id, (clone) => {
+            if (clone.kind !== "extrude") return;
+            if (clone.profile.length <= 3) return;
+            clone.profile.splice(i, 1);
+          });
         });
         row.appendChild(xIn);
         row.appendChild(zIn);
@@ -464,10 +478,11 @@ export function mountModelUI(
       addPt.className = "tool";
       addPt.textContent = "＋ 轮廓点";
       addPt.addEventListener("click", () => {
-        const last = part.profile[part.profile.length - 1] ?? [0, 0];
-        part.profile.push([last[0] + 1, last[1] + 1]);
-        doc.replacePart(part);
-        refresh();
+        editPart(part.id, (clone) => {
+          if (clone.kind !== "extrude") return;
+          const last = clone.profile[clone.profile.length - 1] ?? [0, 0];
+          clone.profile.push([last[0] + 1, last[1] + 1]);
+        });
       });
       profWrap.appendChild(addPt);
       inspector.appendChild(profWrap);
@@ -492,9 +507,9 @@ export function mountModelUI(
       sw.style.background = c;
       sw.title = c;
       sw.addEventListener("click", () => {
-        part.color = c;
-        doc.replacePart(part);
-        refresh();
+        editPart(part.id, (clone) => {
+          clone.color = c;
+        });
       });
       swatches.appendChild(sw);
     }
@@ -503,11 +518,10 @@ export function mountModelUI(
     hexIn.value = part.color;
     hexIn.maxLength = 7;
     hexIn.addEventListener("change", () => {
-      if (/^#[0-9a-fA-F]{6}$/.test(hexIn.value)) {
-        part.color = hexIn.value;
-        doc.replacePart(part);
-        refresh();
-      }
+      if (!/^#[0-9a-fA-F]{6}$/.test(hexIn.value)) return;
+      editPart(part.id, (clone) => {
+        clone.color = hexIn.value;
+      });
     });
     colorRow.appendChild(colorSpan);
     colorRow.appendChild(swatches);
@@ -533,26 +547,22 @@ export function mountModelUI(
     const eqIn = document.createElement("input");
     eqIn.placeholder = "等于";
     if (part.visibleIf) eqIn.value = String(part.visibleIf.equals);
+    const eqValOf = (raw: string): number | boolean | string =>
+      raw === "true" ? true : raw === "false" ? false : Number.isFinite(Number(raw)) && raw !== "" ? Number(raw) : raw;
     visSel.addEventListener("change", () => {
-      const rest = structuredClone(part) as ModelPart;
-      if (!visSel.value) {
-        delete rest.visibleIf;
-      } else {
-        const eqRaw = eqIn.value;
-        const eqVal = eqRaw === "true" ? true : eqRaw === "false" ? false : Number.isFinite(Number(eqRaw)) && eqRaw !== "" ? Number(eqRaw) : eqRaw;
-        rest.visibleIf = { param: visSel.value, equals: eqVal };
-      }
-      doc.replacePart(rest);
-      refresh();
+      editPart(part.id, (clone) => {
+        if (!visSel.value) {
+          delete clone.visibleIf;
+        } else {
+          clone.visibleIf = { param: visSel.value, equals: eqValOf(eqIn.value) };
+        }
+      });
     });
     eqIn.addEventListener("change", () => {
-      if (!part.visibleIf) return;
-      const rest = structuredClone(part) as ModelPart;
-      const eqRaw = eqIn.value;
-      const eqVal = eqRaw === "true" ? true : eqRaw === "false" ? false : Number.isFinite(Number(eqRaw)) && eqRaw !== "" ? Number(eqRaw) : eqRaw;
-      rest.visibleIf = { param: part.visibleIf.param, equals: eqVal };
-      doc.replacePart(rest);
-      refresh();
+      editPart(part.id, (clone) => {
+        if (!clone.visibleIf) return;
+        clone.visibleIf = { param: clone.visibleIf.param, equals: eqValOf(eqIn.value) };
+      });
     });
     visRow.appendChild(visSel);
     visRow.appendChild(eqIn);

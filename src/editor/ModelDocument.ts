@@ -84,10 +84,12 @@ export class ModelDocument {
   }
 
   addPart(part: ModelPart): void {
+    // Selection must be set BEFORE mutate(): onChange rebuilds meshes and
+    // refreshes the UI/gizmo, which read this.selection.
+    this.selection = part.id;
     this.mutate((m) => {
       m.parts.push(part);
     });
-    this.selection = part.id;
   }
 
   removePart(id: string): void {

@@ -171,16 +171,24 @@ class ModelHost {
     const id = this.doc.selection;
     const mesh = id ? this.meshes.get(id) : undefined;
     if (!id || !mesh) return;
-    this.doc.setPartPos(id, [
+    // Extrude meshes carry a built-in Rx(-90°) (profile plane → ground);
+    // strip it back out before storing the author-facing rotation.
+    const part = this.doc.selectedPart();
+    const baseX = part?.kind === "extrude" ? -Math.PI / 2 : 0;
+    const pos: [number, number, number] = [
       snapPos(mesh.position.x),
       snapPos(mesh.position.y),
       snapPos(mesh.position.z),
-    ]);
-    this.doc.setPartRot(id, [
-      snapRotDeg(mesh.rotation.x),
+    ];
+    const rot: [number, number, number] = [
+      snapRotDeg(mesh.rotation.x - baseX),
       snapRotDeg(mesh.rotation.y),
       snapRotDeg(mesh.rotation.z),
-    ]);
+    ];
+    // Read everything first, then apply — setPartPos triggers a rebuild that
+    // disposes the preview mesh this gizmo was attached to.
+    this.doc.setPartPos(id, pos);
+    this.doc.setPartRot(id, rot);
   }
 
   /** Dispose every preview mesh and rebuild from the evaluated model. */

@@ -371,9 +371,21 @@ export function mountEditorUI(
 
   /** Inspector rows for a model_ref entity, driven by its ModelDef params. */
   function renderModelInspector(modelId: string | undefined): void {
-    if (!modelId) return;
+    if (!modelId) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = "该实体缺少 params.model（异常数据）";
+      inspector.appendChild(hint);
+      return;
+    }
     const def = doc.getModel(modelId);
-    if (!def) return;
+    if (!def) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = `模型 ${modelId} 未内嵌 — 从 palette 重新摆放一次即可`;
+      inspector.appendChild(hint);
+      return;
+    }
     const e = editor.selection ? doc.getEntity(editor.selection) : undefined;
     if (!e) return;
     const modelParams = def.params ?? [];
