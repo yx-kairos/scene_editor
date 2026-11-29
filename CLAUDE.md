@@ -516,6 +516,7 @@ create policy "anon update"   on public.models for update to anon using (true) w
 | 改了 `scripts/*.ts` 的类型错误 tsc 没报 | ~~tsconfig 只 include src~~ **已修（2026-11-29）**：新增 `tsconfig.scripts.json`（`@types/node` 仅此处引用，src 浏览器类型不受污染），`npm run typecheck` 双 tsconfig 全查 | 改完测试脚本仍要真跑 `npm run test:schema`（类型对 ≠ 行为对） |
 | 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
 | Git 历史拆 commit 后中间态编译不过 | 文件跨主题共用（registry 被道路/编辑器同轮依赖） | 拆提交前想清依赖方向：底层（catalog）先进，消费方（editor/app）后进；提交后逐 commit `tsc` 验证 |
+| 编辑器编辑回调直接改 live 对象再 replace/replacePart | 撤销快照拍在**改动之后**，该编辑永远撤销不掉（表面无异常） | 一律「克隆→改→提交」（`editPart` 模式）；事件回调里禁止摸 live 对象 |
 | src 里用 `process` 报 TS2580 / tsx 下 `import.meta.env` 不存在 | src 是纯浏览器 tsconfig（无 @types/node）；tsx 没有 Vite 的 env 注入 | 跨端读 env 一律走 `scenesApi.getEnv()`（先 import.meta.env 再 process.env）；`process` 用模块内 declare，别装 @types/node |
 
 ---
