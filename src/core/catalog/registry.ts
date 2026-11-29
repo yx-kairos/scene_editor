@@ -6,6 +6,8 @@ import { createGround } from "../factory/ground";
 import { createBuilding } from "../factory/buildings";
 import { createProp } from "../factory/props";
 import { createLogic } from "../factory/logic";
+import { createModelComposite } from "../factory/composite";
+import type { ModelDef } from "../models/types";
 import type { Connections, EntityLayer, ParamDef } from "./types";
 
 export { hasCatalogType, listCatalogTypeIds, rotateConnections } from "./types";
@@ -15,11 +17,13 @@ export type { ConnMask, RoadPick } from "./autoTile";
 
 export type FactoryContext = {
   scene: Scene;
+  /** Embedded ModelDefs (SceneJSON.models) — only `model_ref` consumes it. */
+  models?: ReadonlyMap<string, ModelDef>;
 };
 
 export type CatalogEntry = {
   type: CatalogTypeId;
-  category: "road" | "ground" | "building" | "prop" | "logic";
+  category: "road" | "ground" | "building" | "prop" | "logic" | "model";
   label: string;
   /** Occupies one grid cell in v0. */
   footprint: { w: 1; d: 1 };
@@ -199,6 +203,20 @@ const entries: CatalogEntry[] = [
       { key: "action", label: "触发行为", type: "string", default: "", maxLength: 128 },
     ],
     create: (ctx, inst) => createLogic(ctx.scene, inst),
+  },
+  {
+    // Parametric model from the model editor. The static layer here is a
+    // fallback only — validate.ts and the palette resolve the effective
+    // layer from the referenced ModelDef (`params.model` → def.layer).
+    type: "model_ref",
+    category: "model",
+    label: "自定义模型",
+    footprint: { w: 1, d: 1 },
+    layer: "base",
+    paramDefs: [
+      { key: "model", label: "模型 id", type: "string", default: "", maxLength: 64 },
+    ],
+    create: (ctx, inst) => createModelComposite(ctx, inst),
   },
 ];
 

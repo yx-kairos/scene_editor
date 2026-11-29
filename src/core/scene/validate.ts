@@ -1,7 +1,8 @@
 import { getCatalogEntry, rotateConnections } from "../catalog/registry";
 import type { Connections } from "../catalog/types";
+import { buildModelMap, evaluateModelDef } from "../models/evaluate";
 import { safeParseSceneJSON } from "./schema";
-import type { RotY } from "./types";
+import type { EntityInstance, RotY, SceneJSON } from "./types";
 
 /**
  * Executable format contract for map producers (humans or AI pipelines).
@@ -15,7 +16,10 @@ export type ValidationIssue = {
     | "schema"
     | "cell-overlap"
     | "road-void-interface"
-    | "road-mismatch";
+    | "road-mismatch"
+    | "model-missing"
+    | "model-param-unknown"
+    | "model-eval";
   message: string;
   entityId?: string;
 };
@@ -49,14 +53,24 @@ export function validateMap(raw: unknown): ValidationResult {
     return { ok: false, issues };
   }
 
-  const scene = parsed.data;
+  // Zod-inferred scene → hand-written types (repo-wide dual-source cast).
+  const scene = parsed.data as unknown as SceneJSON;
+  const models = scene.models ?? [];
+  const modelById = buildModelMap(models);
 
-  // One base part per cell (road/ground/building); overlays may coexist.
-  // Hand-written or AI JSON bypasses the editor's same-cell replacement,
-  // so the contract enforces the invariant here.
+  /** model_ref resolves its layer from the referenced ModelDef (fallback base). */
+  const layerOf = (e: EntityInstance): "base" | "overlay" => {
+    if (e.type !== "model_ref") return getCatalogEntry(e.type).layer;
+    const modelId = e.params?.model;
+    return (modelId ? modelById.get(modelId)?.layer : undefined) ?? "base";
+  };
+
+  // One base part per cell (road/ground/building/model); overlays may
+  // coexist. Hand-written or AI JSON bypasses the editor's same-cell
+  // replacement, so the contract enforces the invariant here.
   const baseByCell = new Map<string, typeof scene.entities[number]>();
   for (const e of scene.entities) {
-    if (getCatalogEntry(e.type).layer !== "base") continue;
+    if (layerOf(e) !== "base") continue;
     const key = `${e.gx},${e.gz}`;
     const prev = baseByCell.get(key);
     if (prev) {
@@ -106,6 +120,52 @@ export function validateMap(raw: unknown): ValidationResult {
           entityId: r.id,
         });
       }
+    }
+  }
+
+  // model_ref integrity: referenced recipe must be embedded, instance
+  // params must be declared by that recipe, and every embedded recipe
+  // must evaluate (bindings resolve, no undeclared/NaN references).
+  for (const e of scene.entities) {
+    if (e.type !== "model_ref") continue;
+    const params = e.params;
+    const modelId = params?.model;
+    if (!modelId) {
+      issues.push({
+        code: "model-missing",
+        message: `model_ref "${e.id}" 缺少 params.model`,
+        entityId: e.id,
+      });
+      continue;
+    }
+    const def = modelById.get(modelId);
+    if (!def) {
+      issues.push({
+        code: "model-missing",
+        message: `model_ref "${e.id}" 引用的模型未内嵌: ${modelId}（地图 JSON 需包含 models 配方）`,
+        entityId: e.id,
+      });
+      continue;
+    }
+    const declared = new Set((def.params ?? []).map((p) => p.key));
+    for (const key of Object.keys(params ?? {})) {
+      if (key !== "model" && !declared.has(key)) {
+        issues.push({
+          code: "model-param-unknown",
+          message: `model_ref "${e.id}" 的参数 "${key}" 未在模型 ${modelId} 中声明`,
+          entityId: e.id,
+        });
+      }
+    }
+  }
+  for (const def of models) {
+    try {
+      evaluateModelDef(def);
+    } catch (err) {
+      issues.push({
+        code: "model-eval",
+        message: `模型 ${def.id} 求值失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
     }
   }
 

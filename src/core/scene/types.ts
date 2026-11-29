@@ -1,5 +1,7 @@
 /** SceneJSON v1 — intent only. Geometry is never stored here. */
 
+import type { ModelDef } from "../models/types";
+
 export const GRID_SIZE = 16 as const;
 export const SCHEMA_VERSION = 1 as const;
 
@@ -21,7 +23,8 @@ export type CatalogTypeId =
   | "prop_bin"
   | "prop_bench"
   | "spawn_player"
-  | "trigger_box";
+  | "trigger_box"
+  | "model_ref";
 
 export type RoadMarking = "none" | "dashed" | "solid";
 export type FacadeStyle = "concrete" | "brick" | "plaster";
@@ -31,6 +34,15 @@ export type EntityParams = {
   facade?: FacadeStyle;
   lit?: boolean;
   action?: string;
+  /** model_ref only: id of the embedded ModelDef this instance renders. */
+  model?: string;
+  /**
+   * model_ref only: per-instance overrides of the referenced ModelDef's
+   * declared parameters (numbers / booleans / short strings). Index
+   * signature keeps hand-written param keys precisely typed while letting
+   * model instances carry arbitrary declared values.
+   */
+  [param: string]: number | boolean | string | undefined;
 };
 
 export type EntityInstance = {
@@ -50,6 +62,13 @@ export type SceneJSON = {
   title: string;
   grid: typeof GRID_SIZE;
   entities: EntityInstance[];
+  /**
+   * Parametric model recipes embedded in this map (model编辑器). Entities of
+   * type `model_ref` render one of these via `params.model`; embedding keeps
+   * a map self-contained (offline / fixture safe). Maps may also reference
+   * the shared cloud library — the editor embeds on placement.
+   */
+  models?: ModelDef[];
   spawns?: {
     player?: {
       gx: number;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GRID_SIZE, SCHEMA_VERSION } from "./types";
+import { modelDefSchema } from "../models/schema";
 
 const rotYSchema = z.union([
   z.literal(0),
@@ -24,10 +25,11 @@ const catalogTypeSchema = z.enum([
   "prop_bench",
   "spawn_player",
   "trigger_box",
+  "model_ref",
 ]);
 
-/** Strict params: only known keys; unknown keys fail. */
-const entityParamsSchema = z
+/** Strict params for the 15 static parts: only known keys; unknown keys fail. */
+const staticEntityParamsSchema = z
   .object({
     marking: z.enum(["none", "dashed", "solid"]).optional(),
     facade: z.enum(["concrete", "brick", "plaster"]).optional(),
@@ -35,6 +37,20 @@ const entityParamsSchema = z
     action: z.string().min(1).max(128).optional(),
   })
   .strict();
+
+/**
+ * model_ref params: `model` (embedded ModelDef id) plus that model's
+ * declared parameter values. Declared keys can't be checked here (they
+ * live in the referenced ModelDef), so the shape allows primitive-typed
+ * extras and validate.ts rejects keys the model never declared.
+ */
+const modelRefParamsSchema = z
+  .object({
+    model: z.string().min(1).max(64),
+  })
+  .catchall(z.union([z.number(), z.boolean(), z.string().max(64)]));
+
+const entityParamsSchema = z.union([staticEntityParamsSchema, modelRefParamsSchema]);
 
 const entityInstanceSchema = z
   .object({
@@ -54,6 +70,7 @@ export const sceneJSONSchema = z
     title: z.string().min(1).max(120),
     grid: z.literal(GRID_SIZE),
     entities: z.array(entityInstanceSchema).max(50_000),
+    models: z.array(modelDefSchema).max(200).optional(),
     spawns: z
       .object({
         player: z

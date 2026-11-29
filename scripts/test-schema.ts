@@ -10,6 +10,9 @@ import { safeParseSceneJSON } from "../src/core/scene/schema";
 import { validateMap } from "../src/core/scene/validate";
 import { retileRoadNeighborsOf } from "../src/core/scene/retile";
 import type { RoadTilerHost } from "../src/core/scene/retile";
+import { evaluateModelDef } from "../src/core/models/evaluate";
+import type { ModelDef } from "../src/core/models/types";
+import { sceneToPrettyJSON } from "../src/core/scene/exportScene";
 import { getCatalogEntry } from "../src/core/catalog/registry";
 import {
   hasCatalogType,
@@ -379,6 +382,124 @@ for (let bits = 0; bits < 16; bits++) {
     world.n === mask.n && world.e === mask.e && world.s === mask.s && world.w === mask.w,
     `${label} → rotY=${picked.rotY} reproduces the mask`,
   );
+}
+
+// --- Parametric models (model editor) — schema + evaluate + validateMap ----
+
+const towerModel = {
+  schema: 1,
+  id: "demo_tower",
+  title: "演示塔楼",
+  layer: "base",
+  category: "building",
+  params: [
+    { key: "floors", label: "层数", type: "number", min: 1, max: 5, step: 1, default: 3 },
+    { key: "hasRoof", label: "带屋顶", type: "boolean", default: true },
+  ],
+  parts: [
+    { id: "body", kind: "box", pos: [0, 5.25, 0], size: [12, { param: "floors", mult: 3.5 }, 12], color: "#c85a3a" },
+    { id: "roof", kind: "cone", pos: [0, 12, 0], diameter: 9, height: 3, color: "#3a4b57", visibleIf: { param: "hasRoof", equals: true } },
+  ],
+} as const;
+
+{
+  // Schema accepts a well-formed recipe embedded in a SceneJSON.
+  const ok = safeParseSceneJSON({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel],
+    entities: [
+      { id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower", floors: 2 } },
+    ],
+  });
+  assert(ok.success, `embedded ModelDef + model_ref parse: ${ok.success ? "" : ok.error.issues.map((i) => i.message).join("; ")}`);
+
+  // Negative: bad model id charset.
+  const badId = safeParseSceneJSON({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [{ ...towerModel, id: "Bad-Id" }],
+    entities: [],
+  });
+  assert(!badId.success, "model id charset is enforced");
+
+  // Negative: unknown part kind.
+  const badKind = safeParseSceneJSON({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [{ ...towerModel, parts: [{ ...towerModel.parts[0], kind: "wedge" }] }],
+    entities: [],
+  });
+  assert(!badKind.success, "unknown part kind is rejected");
+
+  // Negative: model_ref with non-primitive extra params fails the union.
+  const badParams = safeParseSceneJSON({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel],
+    entities: [
+      { id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower", floors: { deep: 1 } } },
+    ],
+  });
+  assert(!badParams.success, "model_ref params reject non-primitive values");
+
+  // evaluate: binding math + clamping + visibleIf.
+  const def = towerModel as unknown as ModelDef;
+  const defaults = evaluateModelDef(def);
+  assert(defaults.length === 2, `default evaluation keeps both parts (${defaults.length})`);
+  const body = defaults.find((p) => p.id === "body");
+  assert(body?.kind === "box" && body.size[1] === 10.5, `floors binding default 3×3.5=10.5 (got ${body?.kind === "box" ? body.size[1] : "?"})`);
+  const floors2 = evaluateModelDef(def, { floors: 2 });
+  const f2 = floors2[0];
+  assert(f2?.kind === "box" && f2.size[1] === 7, `instance override floors=2 → 7 (got ${f2?.kind === "box" ? f2.size[1] : "?"})`);
+  const clamped = evaluateModelDef(def, { floors: 99 });
+  const c0 = clamped[0];
+  assert(c0?.kind === "box" && c0.size[1] === 17.5, `numeric override clamps to max 5 → 17.5 (got ${c0?.kind === "box" ? c0.size[1] : "?"})`);
+  const noRoof = evaluateModelDef(def, { hasRoof: false });
+  const nr0 = noRoof[0];
+  assert(noRoof.length === 1 && nr0?.id === "body", `visibleIf=false drops the roof (${noRoof.length} parts)`);
+}
+
+{
+  // validateMap: model-missing / param-unknown / effective layer.
+  const missing = validateMap({
+    schema: 1, id: "x", title: "x", grid: 16,
+    entities: [{ id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "nope" } }],
+  });
+  assert(!missing.ok && missing.issues.some((i) => i.code === "model-missing"), "model_ref without embedded def → model-missing");
+
+  const unknownParam = validateMap({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel],
+    entities: [{ id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower", wat: 1 } }],
+  });
+  assert(!unknownParam.ok && unknownParam.issues.some((i) => i.code === "model-param-unknown"), "undeclared instance param → model-param-unknown");
+
+  const legal = validateMap({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel],
+    entities: [
+      // A self-contained dead-end (road_end may point at void) far from the model.
+      { id: "r1", type: "road_end", gx: 5, gz: 0, rotY: 270 },
+      { id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower", floors: 4 } },
+    ],
+  });
+  assert(legal.ok, `base-layer model on empty cell passes: ${legal.issues.map((i) => i.message).join("; ") || "clean"}`);
+
+  const overlap = validateMap({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel],
+    entities: [
+      { id: "g1", type: "ground_grass", gx: 0, gz: 0, rotY: 0 },
+      { id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower" } },
+    ],
+  });
+  assert(!overlap.ok && overlap.issues.some((i) => i.code === "cell-overlap"), "base-layer model overlaps a base part");
+
+  // Export round trip keeps the embedded recipes intact.
+  const round = sceneToPrettyJSON({
+    schema: 1, id: "x", title: "x", grid: 16,
+    models: [towerModel as unknown as ModelDef],
+    entities: [{ id: "m1", type: "model_ref", gx: 0, gz: 0, rotY: 0, params: { model: "demo_tower" } }],
+  });
+  const reparsed = safeParseSceneJSON(JSON.parse(round));
+  assert(reparsed.success && (reparsed.data as { models?: unknown[] }).models?.length === 1, "sceneToPrettyJSON round-trips embedded models");
 }
 
 if (failed > 0) {

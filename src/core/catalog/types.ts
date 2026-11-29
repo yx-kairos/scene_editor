@@ -17,6 +17,7 @@ export const CATALOG_TYPE_IDS = [
   "prop_bench",
   "spawn_player",
   "trigger_box",
+  "model_ref",
 ] as const satisfies readonly CatalogTypeId[];
 
 const set = new Set<string>(CATALOG_TYPE_IDS);

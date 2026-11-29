@@ -1,6 +1,8 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { getCatalogEntry } from "../catalog/registry";
+import { buildModelMap } from "../models/evaluate";
+import type { ModelDef } from "../models/types";
 import { parseSceneJSON } from "./schema";
 import * as retile from "./retile";
 import type { Connections } from "../catalog/types";
@@ -38,6 +40,8 @@ const UNDO_LIMIT = 100;
 export class SceneDocument {
   readonly scene: Scene;
   private data: SceneJSON;
+  /** Embedded ModelDefs indexed by id — refreshed by rebuildAll. */
+  private modelMap: ReadonlyMap<string, ModelDef> = new Map();
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private undoFrame: string | null = null;
@@ -90,7 +94,7 @@ export class SceneDocument {
 
   private spawnMesh(entity: EntityInstance): void {
     const entry = getCatalogEntry(entity.type);
-    entry.create({ scene: this.scene }, entity);
+    entry.create({ scene: this.scene, models: this.modelMap }, entity);
   }
 
   rebuildEntity(id: string): void {
@@ -102,6 +106,7 @@ export class SceneDocument {
   }
 
   rebuildAll(): void {
+    this.modelMap = buildModelMap(this.data.models);
     for (const mesh of [...this.scene.meshes]) {
       const meta = mesh.metadata as { entityId?: string } | null;
       if (meta?.entityId) {
@@ -118,6 +123,38 @@ export class SceneDocument {
     }
     for (const entity of this.data.entities) {
       this.spawnMesh(entity);
+    }
+  }
+
+  // --- Embedded model recipes (model editor) ------------------------------
+
+  /** ModelDefs embedded in this map (palette + model_ref resolution). */
+  models(): readonly ModelDef[] {
+    return this.data.models ?? [];
+  }
+
+  getModel(id: string): ModelDef | undefined {
+    return this.modelMap.get(id);
+  }
+
+  /**
+   * Embed (or replace) a ModelDef so `model_ref` entities can render it.
+   * Undoable; entities referencing the id rebuild immediately.
+   */
+  upsertModel(def: ModelDef): void {
+    this.pushUndo();
+    if (!this.data.models) this.data.models = [];
+    const idx = this.data.models.findIndex((m) => m.id === def.id);
+    if (idx >= 0) {
+      this.data.models[idx] = def;
+    } else {
+      this.data.models.push(def);
+    }
+    this.modelMap = buildModelMap(this.data.models);
+    for (const entity of this.data.entities) {
+      if (entity.type === "model_ref" && entity.params?.model === def.id) {
+        this.rebuildEntity(entity.id);
+      }
     }
   }
 

@@ -85,6 +85,19 @@ export function logicTrigger(scene: Scene): StandardMaterial {
   return mat(scene, "mat_logic_trigger", new Color3(0.9, 0.55, 0.15), { alpha: 0.35 });
 }
 
+/** Parse "#rrggbb" (validated at the schema layer) into a Babylon color. */
+function colorFromHex(hex: string): Color3 {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  return new Color3(r, g, b);
+}
+
+/** Flat stylized material for model-editor parts, cached per hex per scene. */
+export function flatColorMat(scene: Scene, hex: string): StandardMaterial {
+  return mat(scene, `mat_model_${hex.toLowerCase()}`, colorFromHex(hex));
+}
+
 /** Dispose all cached materials belonging to one scene. */
 export function clearMaterialCache(scene: Scene): void {
   const cache = cacheByScene.get(scene);
