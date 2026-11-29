@@ -233,6 +233,7 @@ scripts/
   test-schema.ts          # 无头测试（schema + 连通性 + autoTile 全掩码 + validateMap + cell-overlap）
   aiPrompt.ts             # AI 出图 prompt 生成器（从 registry 动态生成目录表，勿手写）
   import-map.ts           # AI 出图 CLI：读 JSON → validateMap → 入库 → 打印 mapId（npm run import:map）
+tsconfig.scripts.json    # scripts 专用严格 tsconfig（@types/node 仅此处引用）
 .github/                  # 已清空（不上线，无 CI）
 .env                      # 本地凭据（已 gitignore，勿提交）
 ```
@@ -311,7 +312,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 - `npm run typecheck` / `npm run build` / `npm run test:schema` 三样必过再提交。  
 - `npm run test:schema` 覆盖：schema 合法/非法、fixture 经 `validateMap` 连通性、autoTile 16 种掩码、validateMap 正反用例（cell-overlap / overlay 共存 / 断头 / 错接）、删路重排 retile 纯函数（孤立收缩/封口十字/完好零改动，结果再过 `validateMap`）。  
-- **注意：`scripts/` 不在 tsconfig include 里**——测试脚本里的类型错误/死代码 `tsc` 抓不到，改完测试脚本要真跑一次。  
+- **注意：`scripts/` 类型检查已覆盖（2026-11-29 起，`tsconfig.scripts.json`）**，但类型对 ≠ 行为对，改完测试脚本仍要真跑 `npm run test:schema`。  
 - 人工：编辑器导出 → 清空场景 → 再加载 → 位姿一致。
 
 ### 10.5 Git
@@ -372,7 +373,11 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** **AI 管道实弹验证通过**：按 prompt 规则生成 41 实体环路街区 `ai_block_01`，一发过 `validateMap` 入库；列表页 / Play 双端打开渲染正确（路网互接、标线、立面、道具全对）。回路「生成 → 校验 → 入库 → 打开」全链路走通。
 - **2026-11-29** **§15.4 删路邻居重排落地**：EditorHost 私有 retile 逻辑下沉为 `core/scene/retile.ts` 纯函数（`RoadTilerHost` 接口 mock 即可无头测试）；删路（Del 键与按钮）统一走 `Document.removeEntityRetilingRoads`，删除+重排**一步撤销**（外层有 stroke frame 时不越权关闭）。空掩码收缩为 `road_end` stub，朝向优先级 = **指向被删格** > 保持原朝向 > 任一空侧；画线放置的邻居重排共用同一实现，`test-schema` 覆盖孤立收缩/封口十字/完好零改动 + 结果过 `validateMap`。已知边界：palette 放 base 压掉同格道路的**替换**路径仍不重排（原行为，未改）。
 - **2026-11-29** **§15.5 地图列表页落地**：`list.html` + `MapListApp`（原生 DOM 表格），`scenesApi.listSceneRows()` 只拉 `id,title,updated_at`（title 冗余列的用途兑现），按更新时间倒序，试玩/编辑直达链接；`vite build` 双入口（main/list）。仅匿名已发布图可见（RLS）。
-- **2026-11-29** **AI 管道第二轮实弹（新机克隆）**：仓库重新克隆、重建 `.env` 后核验三绿，再以「外部 LLM」身份按 prompt 生成 2 张新图（`ai_town_center_01` 环路+主街小镇中心 93 实体、`ai_downtown_01` 双街网格中心区 86 实体），**均第 1 轮通过 `validateMap`** 入库；匿名 REST 拉回 + Play 渲染 + 列表页三端验收通过，云端共 4 图。地图 JSON 存仓库外（`workspace/maps/`），不入库。
+- **2026-11-29** **AI 管道第二轮实弹（新机克隆）**：仓库重新克隆、重建 `.env` 后核验三绿，再以「外部 LLM」身份按 prompt 生成 2 张新图（`ai_town_center_01` 环路+主街小镇中心 93 实体、`ai_downtown_01` 双街网格中心区 86 实体），**均第 1 轮通过 `validateMap`** 入库；匿名 REST 拉回 + Play 渲染 + 列表页三端验收通过，云端共 4 图。地图 JSON 存仓库外（`workspace/maps/`），不入库。  
+- **2026-11-29** **§15.7 Play 相机构图完成**：`frameContent` 由「均值中心 + 继承编辑器相机」改为「包围盒中心 + 对角线缩放半径（clamp 70–600）+ beta=π/2.6 斜俯视」；编辑器相机不受影响。  
+- **2026-11-29** **scripts 类型检查补齐（消 §16 坑）**：新增 `tsconfig.scripts.json`（strict 全开同 src），`@types/node` 装了但**仅被 scripts tsconfig 引用**——当年「不装 @types/node」的禁令本意是保护 src 浏览器类型，此处按本意收窄而非推翻；顺带修掉 `import-map.ts` 里 `value[0]` 可能 undefined 的真 bug（其余 20+ 条报错全是缺 node 类型的下游噪音，装上即消）；`npm run typecheck` 与 `build` 现在双 tsconfig 全查。  
+- **2026-11-29** **管道第三轮实弹**：`ai_lakeside_park_01`（湖畔公园 62 实体，corner 链 + 双断头观景点）与 `ai_suburb_culdesac_01`（郊区 79 实体，5 个 T 口 + 6 条 cul-de-sac）入库，云端 6 图。公园图首稿经手查接口发现 plaza 压 T 口 + T 接口指空两处错，重写 1 轮后通过——「生成 → 校验 → 修 → 重试」回路按设计发挥作用。  
+- **2026-11-29** **黑屏归因修正**：IAB/嵌入式环境里 Play 黑屏的主因是**面板遮挡时 Chromium 停发 rAF**（页内 fps 探针实测 0 帧、零报错），几何生成耗时是次要因素；判黑屏先探 fps，别急着定性成 bug。
 
 ---
 
@@ -394,11 +399,11 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ## 14. 当前状态（截至 2026-11-29，交接快照）
 
 - **P0–P5 + §15.1–15.5 全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- **云端现有四张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）、`ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）、`ai_town_center_01`（AI 环路+主街小镇中心，93 实体）、`ai_downtown_01`（AI 双街网格中心区，86 实体）——后两张为 2026-11-29 第二轮管道实弹产物，三端验收通过。地图总入口：`/list.html`。  
+- **云端现有六张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）、`ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）、`ai_town_center_01`（AI 环路+主街小镇中心，93 实体）、`ai_downtown_01`（AI 双街网格中心区，86 实体）、`ai_lakeside_park_01`（AI 湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（AI 郊区死胡同住宅区，79 实体）——后四张为 2026-11-29 两轮管道实弹产物。地图总入口：`/list.html`。  
 - 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
-- 质量门：`npm run typecheck` / `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
+- 质量门：`npm run typecheck`（src + scripts 双 tsconfig）/ `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
 - 代码全部在 `main` 并已推送 `origin/main`（主题 commit 分组，每个可独立编译）；`.env` 不入库。  
 - 本仓库**暂不上线、无 CI**；RLS 匿名可读+可写、**无 delete**（清行走 Dashboard；见 §9.1）。  
 - 本地运行：`npm install` → `npm run dev`（默认 5173）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。  
@@ -448,7 +453,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 ### 15.7 杂项
 
-- Play 模式相机构图可微调（更远/更平视角，现有 radius=80 俯视）。  
+- ✅ 2026-11-29 Play 相机构图已改：目标点=实体包围盒中心（原为均值中心，会被密集区拉偏）、半径随包围盒对角线缩放（clamp 70–600，上限同步放宽）、beta 压平至 π/2.6 斜俯视；编辑器相机不变。
 - 构建产物 1.4MB（gzip 345KB）：上线前可代码分割（Play 不打编辑器代码），暂无压力。  
 
 ---
@@ -463,8 +468,8 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 | 编辑器测试脚本点击无效/行为诡异 | 合成 PointerEvent 的 move 带 `button:0`，Babylon 按 button 翻转按键状态，把拖拽切成按下/抬起 | 注入 move 必须 `button:-1`（真实鼠标如此） |
 | 浏览器自动化（ZCode 内置浏览器）验证编辑器交互全部失效：locator 点击挂起、真实坐标点击/合成 PointerEvent 都打不进 Babylon 画布（2026-11-29 实测，DOM 读态/导航/截图不受影响） | IAB 的输入递送层到不了页面事件管线，非本仓库 bug；页内 `el.click()` 对 **DOM 按钮**有效（画线工具激活可用此法），但画布拾取/画线无法合成 | 编辑器交互验证走两条路：① `npm run test:schema` 的 headless 断言（retile 等纯逻辑）；② 维护者真机鼠标。别再尝试自动化点击画布 |
 | 改了 `.env` 不生效 | Vite 只在启动读 env | 重启 dev server |
-| Play 打开大图先黑屏、HUD 已显示实体数 | 工厂仍在逐实体生成几何（首次 ~10s），非卡死非 bug | 等再判；自动化截图别在 6s 内下结论 |
-| 改了 `scripts/*.ts` 的类型错误 tsc 没报 | tsconfig 只 include `src` | 测试脚本要真跑 `npm run test:schema` |
+| Play 打开先黑屏、HUD 已显示实体数（自动化截图时更明显） | 两个原因叠加：① 首次几何生成需数秒；② **主因**：IAB 面板实际被遮挡/失焦时 Chromium 停发 rAF（页内探针实测 fps=0、无任何报错），画布永远不呈现首帧 | 页内注入 rAF 计数探针判别（fps=0 ⇒ 环境节流非 bug）；把面板带回屏幕即恢复；截图判黑屏前先探 fps |
+| 改了 `scripts/*.ts` 的类型错误 tsc 没报 | ~~tsconfig 只 include src~~ **已修（2026-11-29）**：新增 `tsconfig.scripts.json`（`@types/node` 仅此处引用，src 浏览器类型不受污染），`npm run typecheck` 双 tsconfig 全查 | 改完测试脚本仍要真跑 `npm run test:schema`（类型对 ≠ 行为对） |
 | 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
 | Git 历史拆 commit 后中间态编译不过 | 文件跨主题共用（registry 被道路/编辑器同轮依赖） | 拆提交前想清依赖方向：底层（catalog）先进，消费方（editor/app）后进；提交后逐 commit `tsc` 验证 |
 | src 里用 `process` 报 TS2580 / tsx 下 `import.meta.env` 不存在 | src 是纯浏览器 tsconfig（无 @types/node）；tsx 没有 Vite 的 env 注入 | 跨端读 env 一律走 `scenesApi.getEnv()`（先 import.meta.env 再 process.env）；`process` 用模块内 declare，别装 @types/node |
