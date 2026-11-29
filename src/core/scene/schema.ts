@@ -68,7 +68,20 @@ export const sceneJSONSchema = z
       .strict()
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const seen = new Set<string>();
+    data.entities.forEach((e, i) => {
+      if (seen.has(e.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["entities", i, "id"],
+          message: `Duplicate entity id: ${e.id}`,
+        });
+      }
+      seen.add(e.id);
+    });
+  });
 
 export type SceneJSONParsed = z.infer<typeof sceneJSONSchema>;
 

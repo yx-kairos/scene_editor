@@ -15,6 +15,13 @@ export default defineConfig({
     port: 5173,
     open: false,
   },
+  // Pre-bundle everything on first dev start. A mid-session "new dependencies
+  // optimized" re-run leaves the browser holding chunk URLs from two runs,
+  // which duplicates @babylonjs/core (two ShaderStores) and breaks all
+  // materials (shader fetch falls back to index.html → black viewport).
+  optimizeDeps: {
+    include: ["@babylonjs/core", "@supabase/supabase-js", "zod"],
+  },
   build: {
     target: "es2022",
     sourcemap: true,
