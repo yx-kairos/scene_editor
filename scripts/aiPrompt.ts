@@ -5,7 +5,7 @@
  * Print via: npm run import:map -- --print-prompt
  */
 import { listCatalog, rotateConnections } from "../src/core/catalog/registry";
-import type { Connections } from "../src/core/catalog/types";
+import type { Connections, ParamDef } from "../src/core/catalog/types";
 import type { RotY } from "../src/core/scene/types";
 
 const DIRS = ["n", "e", "s", "w"] as const;
@@ -19,7 +19,7 @@ function formatConnections(c: Connections | undefined): string {
 }
 
 function formatParams(
-  paramDefs: import("../src/core/catalog/types").ParamDef[] | undefined,
+  paramDefs: readonly ParamDef[] | undefined,
 ): string {
   if (!paramDefs || paramDefs.length === 0) return "—";
   return paramDefs
@@ -55,7 +55,7 @@ function rotationTable(): string {
 
 function catalogTable(): string {
   const rows = listCatalog().map((e) => {
-    const params = formatParams(e.paramDefs as never);
+    const params = formatParams(e.paramDefs);
     return `| \`${e.type}\` | ${e.layer} | ${e.category} | ${e.label} | ${formatConnections(e.connections)} | ${params} |`;
   });
   return [
@@ -83,7 +83,7 @@ export function buildCatalogPrompt(): string {
   "spawns": { "player": { "gx": 0, "gz": 0, "rotY": 0 } }
 }
 \`\`\`
-- spawns 可省略,但建议给出;player 坐标须在地图范围内。
+- spawns 可省略,但建议给出;player 的 gx/gz 应指向图内实际有内容的格子(路面或地面),校验器不查它,但游戏会把玩家生成在那里。
 
 # 实体(entity)字段
 - \`id\`:图内唯一字符串; \`type\`:只能取下方目录表里的 type;

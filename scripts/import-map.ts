@@ -8,7 +8,7 @@
  *   npm run import:map -- <map.json> --offline  validate only, no upload
  *   npm run import:map -- --print-prompt        print the LLM catalog prompt
  *
- * Exit codes: 0 ok · 1 map rejected (issues) · 2 usage/IO/cloud error.
+ * Exit codes: 0 ok · 1 map rejected (unparseable or invalid) · 2 usage/IO/cloud error.
  * The last stdout line is always machine-readable JSON for the retry loop.
  *
  * Env: needs VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY for upload; they are
