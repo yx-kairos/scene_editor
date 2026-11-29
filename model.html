@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>模型编辑器 · scene_editor</title>
+    <style>
+      html, body, #app {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0d10;
+        color: #e8eaed;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+      }
+      #hud {
+        position: absolute;
+        left: 50%;
+        top: 10px;
+        transform: translateX(-50%);
+        z-index: 3;
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: rgba(12, 14, 18, 0.75);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 12px;
+        line-height: 1.45;
+        pointer-events: none;
+        text-align: center;
+      }
+      #hud strong { color: #9ecbff; }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+      #model-ui {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .panel {
+        pointer-events: auto;
+        position: absolute;
+        top: 56px;
+        bottom: 12px;
+        width: 236px;
+        padding: 12px;
+        border-radius: 10px;
+        background: rgba(14, 16, 20, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        overflow: auto;
+        font-size: 12px;
+      }
+      .panel-left { left: 12px; }
+      .panel-right { right: 12px; width: 260px; }
+      .cat {
+        margin: 10px 0 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        opacity: 0.5;
+        font-size: 10px;
+      }
+      .hint { opacity: 0.6; margin: 6px 0; font-size: 11px; line-height: 1.4; }
+      .pal-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+      .pal-item, .panel button, .file-btn {
+        appearance: none;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 6px 8px;
+        text-align: left;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .pal-item:hover, .panel button:hover, .file-btn:hover { background: rgba(255,255,255,0.1); }
+      .pal-item.active { border-color: #4da3ff; background: rgba(77, 163, 255, 0.18); }
+      .panel button:disabled { opacity: 0.35; cursor: default; }
+      .pal-grid .pal-item { text-align: center; padding: 6px 2px; }
+      .pal-row {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        margin-bottom: 3px;
+        border-radius: 6px;
+      }
+      .pal-row.active .pal-item { border-color: #4da3ff; background: rgba(77, 163, 255, 0.18); }
+      .pal-row .grow { flex: 1; min-width: 0; }
+      .pal-x {
+        appearance: none;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 4px 6px;
+        cursor: pointer;
+        font-size: 11px;
+      }
+      .pal-x:hover { background: rgba(255,255,255,0.12); }
+      .pal-x.wide { flex: 1; text-align: center; }
+      .btn-row { display: flex; gap: 6px; margin-top: 6px; }
+      .btn-row .tool { flex: 1; text-align: center; }
+      .param-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      .param-row > span { flex: 0 0 auto; opacity: 0.8; font-size: 11px; }
+      .param-row input[type="range"] { flex: 1; min-width: 0; }
+      .param-row select {
+        flex: 1; min-width: 0;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit; border-radius: 6px; padding: 3px 5px; font-size: 12px;
+      }
+      .param-val { opacity: 0.8; min-width: 2.2em; text-align: right; }
+      #param-form summary { cursor: pointer; opacity: 0.8; }
+      #param-form .insp-row { margin-top: 4px; }
+      .insp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      .insp-row span { opacity: 0.75; flex: 0 0 auto; }
+      .insp-row input, .insp-row select {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      .insp-row input[type="checkbox"] { flex: 0 0 auto; }
+      .bind-row {
+        display: flex;
+        gap: 4px;
+        margin: -2px 0 6px;
+        padding: 6px;
+        border: 1px dashed rgba(77, 163, 255, 0.4);
+        border-radius: 6px;
+        background: rgba(77, 163, 255, 0.05);
+      }
+      .bind-row select, .bind-row input {
+        min-width: 0;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 3px 4px;
+        font-size: 11px;
+      }
+      .bind-row select { flex: 1.4; }
+      .bind-row input { flex: 0.8; width: 3.2em; }
+      .profile-editor { border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 4px; }
+      .profile-point input { width: 4em; }
+      .color-row { flex-wrap: wrap; }
+      .swatches { display: flex; gap: 4px; flex: 1 1 100%; }
+      .swatch {
+        flex: 1;
+        height: 20px;
+        border-radius: 4px;
+        border: 1px solid rgba(255,255,255,0.2);
+        cursor: pointer;
+        padding: 0;
+      }
+      .swatch.active { outline: 2px solid #4da3ff; }
+      .hex-in { width: 5.4em; }
+      .file-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        margin-top: 6px;
+        text-align: center;
+      }
+      #sel-info { white-space: pre-wrap; line-height: 1.4; min-height: 2.6em; opacity: 0.9; }
+      #model-status { margin-top: 10px; opacity: 0.65; font-size: 11px; min-height: 2.6em; line-height: 1.35; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="hud">加载中…</div>
+      <canvas id="renderCanvas"></canvas>
+    </div>
+    <script type="module">
+      import { startModelEditorApp } from "/src/app/ModelEditorApp.ts";
+      const canvas = document.getElementById("renderCanvas");
+      if (!(canvas instanceof HTMLCanvasElement)) throw new Error("#renderCanvas not found");
+      const modelId = new URLSearchParams(window.location.search).get("modelId");
+      startModelEditorApp(canvas, modelId);
+    </script>
+  </body>
+</html>

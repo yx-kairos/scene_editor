@@ -30,6 +30,7 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         list: fileURLToPath(new URL("./list.html", import.meta.url)),
+        model: fileURLToPath(new URL("./model.html", import.meta.url)),
       },
     },
   },

@@ -39,6 +39,11 @@ function getClient(): SupabaseClient | null {
   return client;
 }
 
+/** Shared anonymous client for sibling APIs (modelsApi) — null when unconfigured. */
+export function getSupabaseClient(): SupabaseClient | null {
+  return getClient();
+}
+
 export function isScenesApiConfigured(): boolean {
   return getClient() !== null;
 }
