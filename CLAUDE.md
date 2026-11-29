@@ -200,6 +200,7 @@ src/
   app/
     EditorApp.ts          # 编辑器壳：引擎+文档+Host+UI 装配、云端加载、相机取景
     PlayApp.ts            # 只读加载试玩（云端优先、fixture 兜底）
+    MapListApp.ts         # 地图列表页（/list.html，原生 DOM 表格 + 试玩/编辑直达）
   core/
     scene/
       types.ts            # SceneJSON 类型 + GRID_SIZE + gridToWorld
@@ -207,6 +208,7 @@ src/
       loadScene.ts        # 参考消费方：校验 + 逐实体经工厂生成（游戏加载地图照它抄）
       exportScene.ts      # sceneToPrettyJSON（导出前再过一遍 schema）
       validate.ts         # validateMap()：格式契约可执行校验（AI 管道把关入口）
+      retile.ts           # 道路自动重排纯函数（接口掩码/重选型/删路收缩为 stub；host 可 mock 可无头测试）
       Document.ts         # SceneDocument：内存文档、撤销栈、图层替换、网格增删改
     catalog/
       registry.ts         # CatalogEntry 表（含 connections/paramDefs/layer）+ re-export
@@ -367,6 +369,9 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
   2. **CLI**：`npm run import:map -- <map.json>`（`--offline` 仅校验）——读 JSON（容忍 markdown 栅栏/BOM）→ `validateMap` → 失败打印可读 issue + 末行机器可读 JSON（喂回 LLM）→ 通过 `saveSceneRow` 入库 → 打印 mapId + 试玩/编辑 URL。退出码 0/1/2 = 成功/校验失败/用法·IO·云端错误。**LLM 调用不在本仓库**（外部 LLM 完成）。
   3. **回路约定**：外部 LLM 生成 → CLI 校验失败带 issue 重试（prompt 里约定 ≤5 轮）→ 通过入库 → 编辑器/Play 打开微调。
 - **2026-11-29** **scenesApi env 读取兼容 Node**：`getEnv()` 先查 `import.meta.env`（Vite 浏览器）再查 `process.env`（tsx CLI）；`process` 以模块内 `declare` 声明、不装 `@types/node`（避免污染浏览器全局类型）。CLI 由脚本自带迷你 `.env` 解析器读根目录 `.env`（已有真实环境变量优先）。
+- **2026-11-29** **AI 管道实弹验证通过**：按 prompt 规则生成 41 实体环路街区 `ai_block_01`，一发过 `validateMap` 入库；列表页 / Play 双端打开渲染正确（路网互接、标线、立面、道具全对）。回路「生成 → 校验 → 入库 → 打开」全链路走通。
+- **2026-11-29** **§15.4 删路邻居重排落地**：EditorHost 私有 retile 逻辑下沉为 `core/scene/retile.ts` 纯函数（`RoadTilerHost` 接口 mock 即可无头测试）；删路（Del 键与按钮）统一走 `Document.removeEntityRetilingRoads`，删除+重排**一步撤销**（外层有 stroke frame 时不越权关闭）。空掩码收缩为 `road_end` stub，朝向优先级 = **指向被删格** > 保持原朝向 > 任一空侧；画线放置的邻居重排共用同一实现，`test-schema` 覆盖孤立收缩/封口十字/完好零改动 + 结果过 `validateMap`。已知边界：palette 放 base 压掉同格道路的**替换**路径仍不重排（原行为，未改）。
+- **2026-11-29** **§15.5 地图列表页落地**：`list.html` + `MapListApp`（原生 DOM 表格），`scenesApi.listSceneRows()` 只拉 `id,title,updated_at`（title 冗余列的用途兑现），按更新时间倒序，试玩/编辑直达链接；`vite build` 双入口（main/list）。仅匿名已发布图可见（RLS）。
 
 ---
 
@@ -395,7 +400,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - 代码已全部提交至 `main`（5 个主题 commit，每个可独立编译）；`.env` 不入库。  
 - 本仓库**暂不上线、无 CI**；RLS 匿名可写（收紧时 drop insert/update policy 即可）。  
 - 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。
-- **AI 出图管道（§15.1）已落地**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端 `demo_block` 已用管道重传，与清洗后 fixture 语义一致（jsonb 不保键序，比较要忽略键序）。  
+- **AI 出图管道（§15.1）已落地并实弹验证**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端现有 `demo_block`（已清洗重传）与 `ai_block_01`（AI 生成 41 实体环路街区）。地图入口：`/list.html`。  
 
 ---
 
@@ -422,15 +427,14 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - 编辑态保持独立 mesh；Play 态/大图按 8×8 chunk merge 工厂产物（结论见 §12 决策）。  
 - 触发：实体数阈值或 Play 模式。别提前做。
 
-### 15.4 删除道路后的邻居重排（小）
+### 15.4 删除道路后的邻居重排（✅ 2026-11-29 完成）
 
-- 现状：手动 Del 一条路，邻居保持旧形状可能留断头接口（撤销能兜底）。  
-- 做法：`removeEntity` 后对四邻调用已有 `retileCell` 逻辑（现私有于 EditorHost，需下沉到 Document 或共享模块）。
+- 已落地：retile 逻辑下沉 `core/scene/retile.ts` 纯函数；删除（Del/按钮）经 `removeEntityRetilingRoads` 自动重排四邻、一步撤销；空掩码收缩为指向缺口的 road_end stub。测试覆盖三场景 + validateMap 终检。
+- 已知边界：palette 用 base **替换**同格道路的路径不触发重排（原行为）。
 
-### 15.5 地图列表页（自用，随时可做）
+### 15.5 地图列表页（✅ 2026-11-29 完成）
 
-- 简单页面：`select id,title,updated_at from scenes`（title 列就是为此留的冗余索引）→ 点击打开 `?mode=play&mapId=`。  
-- 用户说过"后面会关闭所有权限只给自己用"。
+- `/list.html`：id/title/updated_at 倒序表格，试玩/编辑直达；`vite build` 已加 list 入口。
 
 ### 15.6 新零件（需求出现才做）
 
