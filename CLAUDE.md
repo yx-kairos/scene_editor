@@ -1,6 +1,6 @@
 # scene_editor — 项目唯一文档
 
-> 最后更新：2026-11-29（完成 P0–P5 闭环 + 撤销/智能道路 + 格式校验器；详见 §14/§15）  
+> 最后更新：2026-11-29（P0–P5 闭环 + AI 出图管道实弹验证 + cell-overlap 契约 + 删路邻居重排 + 地图列表页，§15.1–15.5 全部完成，主线无欠账；详见 §14/§15）  
 > 适用对象：本项目维护者与 AI 编码助手  
 > **仓库里只维护这一份说明文档。** 不新增 README / PLAN / 其它 `.md`（代码旁注释除外）。  
 > **新会话必读顺序：§0 → §1 → §14 → §15（待办） → §16（踩坑速查）。**
@@ -310,7 +310,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ### 10.4 测试与验收
 
 - `npm run typecheck` / `npm run build` / `npm run test:schema` 三样必过再提交。  
-- `npm run test:schema` 覆盖：schema 合法/非法、fixture 经 `validateMap` 连通性、autoTile 16 种掩码、validateMap 正反用例。  
+- `npm run test:schema` 覆盖：schema 合法/非法、fixture 经 `validateMap` 连通性、autoTile 16 种掩码、validateMap 正反用例（cell-overlap / overlay 共存 / 断头 / 错接）、删路重排 retile 纯函数（孤立收缩/封口十字/完好零改动，结果再过 `validateMap`）。  
 - **注意：`scripts/` 不在 tsconfig include 里**——测试脚本里的类型错误/死代码 `tsc` 抓不到，改完测试脚本要真跑一次。  
 - 人工：编辑器导出 → 清空场景 → 再加载 → 位姿一致。
 
@@ -358,7 +358,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** Supabase 已联调通过（项目 `llywuqhguvcscfpnldhm`，凭据在本地 `.env`，已 gitignore）：`scenes` 表 + RLS 建立；**写入策略决策：v1 开匿名可写**（insert/update 对 anon 开放），任何人拿到 mapId 可改图，收窄留给 Auth 阶段。闭环第 4 条验收实测通过：编辑器保存 → 落库 → 仅凭 mapId 在 Play/编辑器双端拉回生成（通过云端改 `data` 内字段验证非本地 fixture）。  
 - **2026-11-29** **撤销/重做**落地：`SceneDocument` 快照栈（上限 100，`openUndoFrame/closeUndoFrame` 把整条笔画合并为一步），覆盖全部编辑操作与导入/云端替换。  
 - **2026-11-29** **智能道路工具**落地：`catalog/autoTile.ts` 纯函数 `pickRoadType(mask)`（16 种接口掩码全覆盖，`test-schema.ts` 逐一断言），编辑器拖动画线 + 四邻自动重排；这是 §11「AI 铺路 API」的地基——后续 AI 生成只需产出格子序列。  
-- **2026-11-29** 已知限制：手动删除道路后其邻居不自动重排（只保留形状）；撤销能兜底。  
+- **2026-11-29** 已知限制：手动删除道路后其邻居不自动重排（只保留形状）；撤销能兜底。**（→ 当日晚些已由 §15.4 删路邻居重排解决，此条仅存档。）**  
 - **2026-11-29** **项目定位收窄**：本仓库只是地图编辑器 + 格式契约，不做游戏、不做行为系统（`action`/`lit` 只是数据，由消费方游戏解释）；不上线部署（deploy workflow 已删）；仅自己使用。  
 - **2026-11-29** **大地图渲染方案调研结论**：现有「JSON 意图 + 代码工厂」架构**不用换**。渲染层加装配策略即可——编辑态保持独立 mesh（拾取/选中需要，几十~几百实体流畅）；Play 态/大图按 chunk（如 8×8 格）把工厂产物烘焙合并（merge）成少量大 mesh：静态几何合并比 thin instances 略快、且按 chunk 分区保留视锥剔除（thin instances 是一整个大对象会杀掉剔除，且不支持拾取）。触发条件：实体数超阈值（如 500）或进入 Play 模式。  
 - **2026-11-29** **title 双存约定**：`scenes` 行的 `title` 列是**冗余索引**（给列表页免拉大 JSON 用），真相永远是 `data.title`；保存时双写一致，读取以 `data` 为准，手改数据库列不算数。  
@@ -390,23 +390,26 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 ---
 
-## 14. 当前状态（截至 2026-11-29）
+## 14. 当前状态（截至 2026-11-29，交接快照）
 
-- **P0–P5 全部完成，五条闭环验收全部实测通过。** 云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
-- Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。  
-- 格式契约：`validateMap()`（schema + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
+- **P0–P5 + §15.1–15.5 全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
+- **云端现有两张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）+ `ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）。地图总入口：`/list.html`。  
+- 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
+- Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
+- 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
 - 质量门：`npm run typecheck` / `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
-- 代码已全部提交至 `main`（5 个主题 commit，每个可独立编译）；`.env` 不入库。  
-- 本仓库**暂不上线、无 CI**；RLS 匿名可写（收紧时 drop insert/update policy 即可）。  
-- 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。
-- **AI 出图管道（§15.1）已落地并实弹验证**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端现有 `demo_block`（已清洗重传）与 `ai_block_01`（AI 生成 41 实体环路街区）。地图入口：`/list.html`。  
+- 代码全部在 `main` 并已推送 `origin/main`（主题 commit 分组，每个可独立编译）；`.env` 不入库。  
+- 本仓库**暂不上线、无 CI**；RLS 匿名可读+可写、**无 delete**（清行走 Dashboard；见 §9.1）。  
+- 本地运行：`npm install` → `npm run dev`（默认 5173）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。  
+- **AI 出图管道用法**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验；失败末行有机器可读 JSON 喂回 LLM 重试）。  
+- **唯一待人工确认**（10 秒）：删路重排的逻辑/接线已被 headless 测试与代码评审覆盖，但真机鼠标链路未自动化——编辑器里画 3 格路、删中间一格，两条 stub 应指向缺口。
 
 ---
 
 ## 15. 待办清单（新会话从这里接活）
 
-按优先级排序；**动工前先读 §0/§1 定位，做完同步更新本文（§12 决策 + 本清单）。**
+按优先级排序；**动工前先读 §0/§1 定位，做完同步更新本文（§12 决策 + 本清单）。**  
+**当前状态：§15.1–15.5 已全部完成，主线无欠账。** 剩下的都是「条件触发才做」；下一步最值钱的事 = **用管道多出图、真实使用中打磨 prompt**（§15.1 回路），或有新需求开新条目。
 
 ### 15.1 AI 出图管道（✅ 2026-11-29 完成，用户主目标）
 
@@ -431,6 +434,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 - 已落地：retile 逻辑下沉 `core/scene/retile.ts` 纯函数；删除（Del/按钮）经 `removeEntityRetilingRoads` 自动重排四邻、一步撤销；空掩码收缩为指向缺口的 road_end stub。测试覆盖三场景 + validateMap 终检。
 - 已知边界：palette 用 base **替换**同格道路的路径不触发重排（原行为）。
+- 待人工顺手确认（headless 已验、真机鼠标链路未自动化，见 §16 末行）：画 3 格路删中间格，两条 stub 应指向缺口。
 
 ### 15.5 地图列表页（✅ 2026-11-29 完成）
 
@@ -456,6 +460,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 | dev 环境双 Babylon 实例/材质全挂 | 中途新增依赖触发 Vite 二次优化，浏览器缓存两代 chunk | `vite.config.ts` 已 `optimizeDeps.include` 全量预打包；复发时换端口（新 origin 绕开 immutable 缓存）+ 删 `node_modules/.vite` |
 | 删除零件后全场变黑/失效 | mesh dispose 连带销毁共享材质（Babylon 不查共享） | Document 里统一 `dispose(false, false)`，材质归缓存管 |
 | 编辑器测试脚本点击无效/行为诡异 | 合成 PointerEvent 的 move 带 `button:0`，Babylon 按 button 翻转按键状态，把拖拽切成按下/抬起 | 注入 move 必须 `button:-1`（真实鼠标如此） |
+| 浏览器自动化（ZCode 内置浏览器）验证编辑器交互全部失效：locator 点击挂起、真实坐标点击/合成 PointerEvent 都打不进 Babylon 画布（2026-11-29 实测，DOM 读态/导航/截图不受影响） | IAB 的输入递送层到不了页面事件管线，非本仓库 bug；页内 `el.click()` 对 **DOM 按钮**有效（画线工具激活可用此法），但画布拾取/画线无法合成 | 编辑器交互验证走两条路：① `npm run test:schema` 的 headless 断言（retile 等纯逻辑）；② 维护者真机鼠标。别再尝试自动化点击画布 |
 | 改了 `.env` 不生效 | Vite 只在启动读 env | 重启 dev server |
 | 改了 `scripts/*.ts` 的类型错误 tsc 没报 | tsconfig 只 include `src` | 测试脚本要真跑 `npm run test:schema` |
 | 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
