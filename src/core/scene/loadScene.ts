@@ -1,36 +1,18 @@
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { getCatalogEntry } from "../catalog/registry";
 import { parseSceneJSON } from "./schema";
 import type { EntityInstance, SceneJSON } from "./types";
 
-export type LoadResult = {
-  sceneData: SceneJSON;
-  meshes: AbstractMesh[];
-  byEntityId: Map<string, AbstractMesh>;
-};
-
 /**
- * Validate JSON, then instantiate every entity via the catalog registry.
- * Throws on schema failure or unknown type (registry throws).
+ * The reference map-format consumer: validate JSON, then instantiate every
+ * entity via the catalog registry. This is what a game loading a map does.
+ * Throws on schema failure (unknown type, duplicate ids).
  */
-export function loadSceneFromData(scene: Scene, data: unknown): LoadResult {
+export function loadSceneFromData(scene: Scene, data: unknown): SceneJSON {
   const sceneData = parseSceneJSON(data) as SceneJSON;
-  const meshes: AbstractMesh[] = [];
-  const byEntityId = new Map<string, AbstractMesh>();
-
-  const seen = new Set<string>();
   for (const entity of sceneData.entities) {
-    if (seen.has(entity.id)) {
-      throw new Error(`Duplicate entity id: ${entity.id}`);
-    }
-    seen.add(entity.id);
-
     const entry = getCatalogEntry(entity.type);
-    const mesh = entry.create({ scene }, entity as EntityInstance);
-    meshes.push(mesh);
-    byEntityId.set(entity.id, mesh);
+    entry.create({ scene }, entity as EntityInstance);
   }
-
-  return { sceneData, meshes, byEntityId };
+  return sceneData;
 }
