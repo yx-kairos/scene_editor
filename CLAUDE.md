@@ -414,7 +414,9 @@ create policy "anon update"   on public.models for update to anon using (true) w
   4. **编辑器**：`model.html` 第三入口 + `ModelEditorApp/ModelDocument/modelUi`——原语库、部件列表、参数滑杆实时预览、数值字段 ƒ 绑定、position/rotation gizmo（0.25m/5° 吸附）、撤销重做、导出导入、云端库；`modelsApi.ts` 镜像 scenesApi（models 表 SQL 见 §9.1）。
   5. **实例级参数**：同一模型不同实例可覆盖参数（演示图两座塔 floors=2/4 高度不同）；Inspector 对 model_ref 按 ModelDef.paramDefs 出表单。
   6. **E2E 实弹**：`ai_model_demo_01`（10 实体）内嵌配方入库 → 云端拉回 → Play 双塔渲染（fps≈37）。实弹揪出两个真 bug 并修复：evaluate 漏解析 **pos 绑定**（屋顶悬空——roof pos.y 绑 floors 是核心用法，schema 补 pos 可绑定 + evaluate 补 resolveNum3）；模型编辑器 Inspector 对缺 rot 字段的部件路径读写崩溃（路径守卫 + 默认部件补 rot）。
-  7. **AI 管道**：prompt 增补「暂勿凭空生成 model_ref」（配方不可凭空编造）；AI 产配方留待后续条目。
+  7. **AI 管道**：prompt 增补「暂勿凭空生成 model_ref」（配方不可凭空编造）；AI 产配方留待后续条目。  
+  8. **自查修复轮（用户要求复查后）**：揪出并修复 3 个真 bug——① Inspector 编辑直改 live 对象导致撤销失效（统一 editPart 克隆模式）；② addPart 在 onChange 后才设 selection（加部件后选中/gizmo 不生效）；③ extrude 的 gizmo 旋转提交未扣除 -90° 基准（每次拖拽累积漂移）。「克隆→改→提交」进 §16。  
+  9. **起步模型库（6 配方入云库）+ 展示图实弹**：`tree_styled`/`streetlight_modern`/`kiosk`/`fountain`/`cottage`/`pavilion`；`ai_model_showcase_01`（119 实体，第 1 轮过 validateMap）云端拉回 Play 渲染 fps≈34——**extrude 屋顶棱柱 + rot 用法实测可用**（小屋双坡顶四向旋转、门朝中心）。
 
 ---
 
@@ -436,9 +438,9 @@ create policy "anon update"   on public.models for update to anon using (true) w
 ## 14. 当前状态（截至 2026-11-29，交接快照）
 
 - **P0–P5 + §15.1–15.5 + §15.6（模型编辑器 MVP）全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- **云端现有八张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）、`ai_model_demo_01`（模型编辑器演示：内嵌参数化塔楼配方，双实例 floors=2/4）——后六张为 2026-11-29 管道/模型实弹产物。地图总入口：`/list.html`。  
+- **云端现有九张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）、`ai_model_demo_01`（模型编辑器演示：内嵌参数化塔楼配方，双实例 floors=2/4）、`ai_model_showcase_01`（**模型展示公园：6 种自定义模型 119 实体**，双坡顶小屋×4/喷泉/凉亭/岗亭/树×12/路灯×6）——后七张为 2026-11-29 管道/模型实弹产物。地图总入口：`/list.html`。  
 - 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**；palette 压路同样重排）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）、自定义模型摆放（palette「自定义模型」→ Inspector 出模型参数表单）。  
-- **模型编辑器**：`/model.html`（`?modelId=` 载入库中模型）。原语五件套、参数绑定、实时预览、撤销、导出导入、云端库（models 表已建，库内有 `demo_tower` 种子）。  
+- **模型编辑器**：`/model.html`（`?modelId=` 载入库中模型）。原语五件套、参数绑定、实时预览、撤销、导出导入、云端库（models 表已建，**库内 7 个模型**：demo_tower + 树/路灯/岗亭/喷泉/小屋/凉亭）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
 - 质量门：`npm run typecheck`（src + scripts 双 tsconfig）/ `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
