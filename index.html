@@ -93,6 +93,11 @@
         border-color: #4da3ff;
         background: rgba(77, 163, 255, 0.18);
       }
+      .pal-tool {
+        border-style: dashed;
+        background: rgba(77, 163, 255, 0.06);
+        margin-bottom: 4px;
+      }
       .panel button:disabled {
         opacity: 0.35;
         cursor: default;
@@ -123,10 +128,40 @@
         min-height: 3.2em;
         opacity: 0.9;
       }
+      .inspector {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .insp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .insp-row span {
+        opacity: 0.75;
+      }
+      .insp-row select,
+      .insp-row input[type="text"],
+      .text-input {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
       .status {
         margin-top: 12px;
         opacity: 0.6;
         font-size: 11px;
+        min-height: 2.6em;
+        white-space: pre-wrap;
+        line-height: 1.35;
       }
     </style>
   </head>

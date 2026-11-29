@@ -28,11 +28,17 @@ function snapRotY(deg: number): RotY {
 /**
  * In-memory SceneJSON is the source of truth.
  * Meshes are disposable previews linked by metadata.entityId.
+ * Mutations are undoable via whole-document snapshots (cap 100);
+ * a stroke (e.g. road drawing) opens one frame so the drag is one undo step.
  */
+const UNDO_LIMIT = 100;
+
 export class SceneDocument {
   readonly scene: Scene;
   private data: SceneJSON;
-  private primary = new Map<string, AbstractMesh>();
+  private undoStack: string[] = [];
+  private redoStack: string[] = [];
+  private undoFrame: string | null = null;
 
   constructor(scene: Scene, initial: unknown) {
     this.scene = scene;
@@ -58,10 +64,6 @@ export class SceneDocument {
     return this.data.entities;
   }
 
-  getPrimaryMesh(id: string): AbstractMesh | undefined {
-    return this.primary.get(id);
-  }
-
   private disposeEntityMeshes(entityId: string): void {
     const doomed: AbstractMesh[] = [];
     for (const mesh of this.scene.meshes) {
@@ -72,7 +74,8 @@ export class SceneDocument {
     }
     for (const mesh of doomed) {
       const parent = mesh.parent;
-      mesh.dispose(false, true);
+      // Materials are shared via the scene-scoped cache — never dispose them here.
+      mesh.dispose(false, false);
       if (
         parent &&
         parent.getClassName?.() === "TransformNode" &&
@@ -81,14 +84,11 @@ export class SceneDocument {
         parent.dispose();
       }
     }
-    this.primary.delete(entityId);
   }
 
-  private spawnMesh(entity: EntityInstance): AbstractMesh {
+  private spawnMesh(entity: EntityInstance): void {
     const entry = getCatalogEntry(entity.type);
-    const mesh = entry.create({ scene: this.scene }, entity);
-    this.primary.set(entity.id, mesh);
-    return mesh;
+    entry.create({ scene: this.scene }, entity);
   }
 
   rebuildEntity(id: string): void {
@@ -100,10 +100,20 @@ export class SceneDocument {
   }
 
   rebuildAll(): void {
-    for (const id of [...this.primary.keys()]) {
-      this.disposeEntityMeshes(id);
+    for (const mesh of [...this.scene.meshes]) {
+      const meta = mesh.metadata as { entityId?: string } | null;
+      if (meta?.entityId) {
+        mesh.dispose(false, false);
+      }
     }
-    this.primary.clear();
+    for (const node of [...this.scene.transformNodes]) {
+      if (node.metadata && typeof node.metadata === "object") {
+        const meta = node.metadata as { entityId?: string };
+        if (meta.entityId) {
+          node.dispose();
+        }
+      }
+    }
     for (const entity of this.data.entities) {
       this.spawnMesh(entity);
     }
@@ -116,6 +126,20 @@ export class SceneDocument {
     rotY: RotY = 0,
     params?: EntityParams,
   ): EntityInstance {
+    this.pushUndo();
+    const entry = getCatalogEntry(type);
+    // Base layer owns the cell: placing a new base part replaces the old one.
+    if (entry.layer === "base") {
+      const conflicts = this.data.entities.filter(
+        (e) =>
+          e.gx === gx &&
+          e.gz === gz &&
+          getCatalogEntry(e.type).layer === "base",
+      );
+      for (const c of conflicts) {
+        this.removeEntity(c.id);
+      }
+    }
     const entity: EntityInstance = {
       id: newEntityId(type),
       type,
@@ -132,6 +156,7 @@ export class SceneDocument {
   removeEntity(id: string): boolean {
     const idx = this.data.entities.findIndex((e) => e.id === id);
     if (idx < 0) return false;
+    this.pushUndo();
     this.data.entities.splice(idx, 1);
     this.disposeEntityMeshes(id);
     return true;
@@ -140,6 +165,8 @@ export class SceneDocument {
   setGridPosition(id: string, gx: number, gz: number): void {
     const entity = this.getEntity(id);
     if (!entity) return;
+    if (entity.gx === gx && entity.gz === gz) return;
+    this.pushUndo();
     entity.gx = Math.round(gx);
     entity.gz = Math.round(gz);
     this.rebuildEntity(id);
@@ -148,7 +175,10 @@ export class SceneDocument {
   setRotY(id: string, rotY: RotY): void {
     const entity = this.getEntity(id);
     if (!entity) return;
-    entity.rotY = snapRotY(rotY);
+    const snapped = snapRotY(rotY);
+    if (entity.rotY === snapped) return;
+    this.pushUndo();
+    entity.rotY = snapped;
     this.rebuildEntity(id);
   }
 
@@ -161,8 +191,16 @@ export class SceneDocument {
   setParams(id: string, params: EntityParams | undefined): void {
     const entity = this.getEntity(id);
     if (!entity) return;
-    if (params && Object.keys(params).length > 0) {
-      entity.params = { ...params };
+    const next =
+      params && Object.keys(params).length > 0 ? { ...params } : undefined;
+    const same =
+      next === undefined
+        ? entity.params === undefined
+        : JSON.stringify(entity.params ?? {}) === JSON.stringify(next);
+    if (same) return;
+    this.pushUndo();
+    if (next) {
+      entity.params = next;
     } else {
       delete entity.params;
     }
@@ -183,11 +221,101 @@ export class SceneDocument {
     return gridToWorld(entity.gx, entity.gz);
   }
 
+  // --- Undo / redo -------------------------------------------------------
+
+  private snapshot(): string {
+    return JSON.stringify(this.data);
+  }
+
+  private commitUndo(snap: string): void {
+    this.undoStack.push(snap);
+    if (this.undoStack.length > UNDO_LIMIT) {
+      this.undoStack.shift();
+    }
+    this.redoStack.length = 0;
+  }
+
+  private pushUndo(): void {
+    if (this.undoFrame !== null) return; // stroke open → one entry for the whole frame
+    this.commitUndo(this.snapshot());
+  }
+
+  /** Begin a stroke: all mutations until closeUndoFrame() become one undo step. */
+  openUndoFrame(): void {
+    if (this.undoFrame === null) {
+      this.undoFrame = this.snapshot();
+    }
+  }
+
+  /** End a stroke; commits the frame only if the document actually changed. */
+  closeUndoFrame(): void {
+    if (this.undoFrame === null) return;
+    const snap = this.undoFrame;
+    this.undoFrame = null;
+    if (snap !== this.snapshot()) {
+      this.commitUndo(snap);
+    }
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  undo(): boolean {
+    if (this.undoFrame !== null) this.closeUndoFrame();
+    const snap = this.undoStack.pop();
+    if (snap === undefined) return false;
+    this.redoStack.push(this.snapshot());
+    this.data = JSON.parse(snap) as SceneJSON;
+    this.rebuildAll();
+    return true;
+  }
+
+  redo(): boolean {
+    const snap = this.redoStack.pop();
+    if (snap === undefined) return false;
+    this.undoStack.push(this.snapshot());
+    this.data = JSON.parse(snap) as SceneJSON;
+    this.rebuildAll();
+    return true;
+  }
+
+  // --- Lookups for auto-tiling --------------------------------------------
+
+  /** Base-layer entity occupying a cell, if any. */
+  getBaseEntityAt(gx: number, gz: number): EntityInstance | undefined {
+    return this.data.entities.find(
+      (e) => e.gx === gx && e.gz === gz && getCatalogEntry(e.type).layer === "base",
+    );
+  }
+
+  /** Road entity occupying a cell, if any (roads are base layer). */
+  getRoadAt(gx: number, gz: number): EntityInstance | undefined {
+    const e = this.getBaseEntityAt(gx, gz);
+    return e !== undefined && e.type.startsWith("road_") ? e : undefined;
+  }
+
+  /** Swap an entity's type and rotation in place (id and params survive). */
+  changeType(id: string, type: CatalogTypeId, rotY: RotY): void {
+    const entity = this.getEntity(id);
+    if (!entity) return;
+    if (entity.type === type && entity.rotY === rotY) return;
+    this.pushUndo();
+    entity.type = type;
+    entity.rotY = rotY;
+    this.rebuildEntity(id);
+  }
+
   exportPretty(): string {
     return sceneToPrettyJSON(this.data);
   }
 
   replaceFromJSON(raw: unknown): void {
+    this.pushUndo();
     this.data = parseSceneJSON(structuredClone(raw)) as SceneJSON;
     this.rebuildAll();
   }
