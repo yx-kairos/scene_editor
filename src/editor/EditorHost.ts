@@ -10,12 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { SceneDocument } from "../core/scene/Document";
 import type { CatalogTypeId } from "../core/scene/types";
-import {
-  getCatalogEntry,
-  pickRoadType,
-  rotateConnections,
-} from "../core/catalog/registry";
-import type { Connections } from "../core/catalog/types";
+import { pickRoadType } from "../core/catalog/registry";
 
 export type EditorHostCallbacks = {
   onSelectionChange: (entityId: string | null) => void;
@@ -263,36 +258,9 @@ export class EditorHost {
     this.cb.onDocumentChange();
   }
 
-  /** World connections of the road at a cell (null if not a road). */
-  private roadConnectionsAt(gx: number, gz: number): Connections | null {
-    const road = this.doc.getRoadAt(gx, gz);
-    if (!road) return null;
-    const local = getCatalogEntry(road.type).connections;
-    if (!local) return null;
-    return rotateConnections(local, road.rotY);
-  }
-
-  /**
-   * Interfaces a cell should have, given the roads around it.
-   * Strict reciprocity: connect toward a neighbor only when that neighbor's
-   * road interface points back at this cell.
-   */
-  private maskForCell(gx: number, gz: number): Connections {
-    const n = this.roadConnectionsAt(gx, gz - 1);
-    const e = this.roadConnectionsAt(gx + 1, gz);
-    const s = this.roadConnectionsAt(gx, gz + 1);
-    const w = this.roadConnectionsAt(gx - 1, gz);
-    return {
-      n: !!(n?.s),
-      e: !!(e?.w),
-      s: !!(s?.n),
-      w: !!(w?.e),
-    };
-  }
-
-  /** Ensure a cell holds the road type/rotY its mask demands. */
+  /** Ensure a cell holds the road type/rotY its neighbors demand. */
   private placeRoadAuto(gx: number, gz: number): void {
-    const picked = pickRoadType(this.maskForCell(gx, gz));
+    const picked = pickRoadType(this.doc.roadMaskForCell(gx, gz));
     const existing = this.doc.getRoadAt(gx, gz);
     if (!picked) {
       // Isolated seed: a plain end pointing north; retiled as the stroke grows.
@@ -307,28 +275,8 @@ export class EditorHost {
     ) {
       this.doc.changeType(existing.id, picked.type, picked.rotY);
     }
-    // Neighbors adapt so interfaces reciprocate.
-    for (const [dx, dz] of [
-      [0, -1],
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-    ] as const) {
-      this.retileCell(gx + dx, gz + dz);
-    }
-  }
-
-  /** Re-retile an existing road cell (skip cells without roads / no change). */
-  private retileCell(gx: number, gz: number): void {
-    const existing = this.doc.getRoadAt(gx, gz);
-    if (!existing) return;
-    const picked = pickRoadType(this.maskForCell(gx, gz));
-    if (
-      picked &&
-      (existing.type !== picked.type || existing.rotY !== picked.rotY)
-    ) {
-      this.doc.changeType(existing.id, picked.type, picked.rotY);
-    }
+    // Neighbors adapt so interfaces reciprocate (shared logic, scene/retile.ts).
+    this.doc.retileRoadNeighborsOf(gx, gz);
   }
 
   private commitAnchorToGrid(): void {
@@ -383,7 +331,7 @@ export class EditorHost {
       ev.preventDefault();
       const id = this.selectedId;
       this.clearSelection();
-      this.doc.removeEntity(id);
+      this.doc.removeEntityRetilingRoads(id);
       this.cb.onDocumentChange();
       return;
     }

@@ -8,6 +8,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { safeParseSceneJSON } from "../src/core/scene/schema";
 import { validateMap } from "../src/core/scene/validate";
+import { retileRoadNeighborsOf } from "../src/core/scene/retile";
+import type { RoadTilerHost } from "../src/core/scene/retile";
 import { getCatalogEntry } from "../src/core/catalog/registry";
 import {
   hasCatalogType,
@@ -16,7 +18,7 @@ import {
 } from "../src/core/catalog/types";
 import type { Connections } from "../src/core/catalog/types";
 import { pickRoadType } from "../src/core/catalog/autoTile";
-import type { RotY } from "../src/core/scene/types";
+import type { CatalogTypeId, EntityInstance, RotY } from "../src/core/scene/types";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturePath = resolve(__dirname, "../fixtures/demo_block.json");
@@ -168,6 +170,122 @@ if (parsed.success) {
     ],
   });
   assert(overlayCheck.ok, `validateMap accepts overlays stacked on base: ${overlayCheck.issues.map((i) => i.message).join("; ") || "no issues"}`);
+}
+
+// --- Delete-retiling (scene/retile.ts) — the §15.4 contract -----------------
+
+class StubRoads implements RoadTilerHost {
+  roads = new Map<string, EntityInstance>();
+  changeCalls = 0;
+  constructor(list: EntityInstance[]) {
+    for (const r of list) this.roads.set(r.id, { ...r });
+  }
+  getRoadAt(gx: number, gz: number): EntityInstance | undefined {
+    for (const r of this.roads.values()) {
+      if (r.gx === gx && r.gz === gz) return r;
+    }
+    return undefined;
+  }
+  changeType(id: string, type: CatalogTypeId, rotY: RotY): void {
+    const r = this.roads.get(id);
+    if (!r) return;
+    this.changeCalls += 1;
+    r.type = type;
+    r.rotY = rotY;
+  }
+  toEntities(): EntityInstance[] {
+    return [...this.roads.values()];
+  }
+}
+
+function road(gx: number, gz: number, type: CatalogTypeId, rotY: RotY): EntityInstance {
+  return { id: `r_${gx}_${gz}`, type, gx, gz, rotY };
+}
+
+{
+  // Isolated fragment: deleting the middle of a 3-straight line shrinks both
+  // ends into road_end stubs pointing INTO the gap (prefer = deleted cell).
+  const host = new StubRoads([
+    road(0, 0, "road_straight", 90),
+    road(1, 0, "road_straight", 90),
+    road(2, 0, "road_straight", 90),
+  ]);
+  host.roads.delete("r_1_0");
+  retileRoadNeighborsOf(host, 1, 0);
+  const left = host.getRoadAt(0, 0);
+  const right = host.getRoadAt(2, 0);
+  assert(
+    left?.type === "road_end" && left.rotY === 270,
+    `west stub becomes road_end facing east (got ${left?.type} rotY=${left?.rotY})`,
+  );
+  assert(
+    right?.type === "road_end" && right.rotY === 90,
+    `east stub becomes road_end facing west (got ${right?.type} rotY=${right?.rotY})`,
+  );
+  const legality = validateMap({
+    schema: 1,
+    id: "x",
+    title: "x",
+    grid: 16,
+    entities: host.toEntities(),
+  });
+  assert(legality.ok, `retiled stubs pass validateMap: ${legality.issues.map((i) => i.message).join("; ") || "clean"}`);
+
+  // Capped cross (valid network): deleting the center shrinks the four
+  // straight arms into road_ends still connected to their outer caps.
+  const cross = new StubRoads([
+    road(-2, 0, "road_end", 270),
+    road(-1, 0, "road_straight", 90),
+    road(0, 0, "road_cross", 0),
+    road(1, 0, "road_straight", 90),
+    road(2, 0, "road_end", 90),
+    road(0, -2, "road_end", 180),
+    road(0, -1, "road_straight", 0),
+    road(0, 1, "road_straight", 0),
+    road(0, 2, "road_end", 0),
+  ]);
+  cross.roads.delete("r_0_0");
+  retileRoadNeighborsOf(cross, 0, 0);
+  for (const [id, wantRotY] of [
+    ["r_-1_0", 90],
+    ["r_1_0", 270],
+    ["r_0_-1", 0],
+    ["r_0_1", 180],
+  ] as const) {
+    const r = cross.roads.get(id);
+    assert(
+      r?.type === "road_end" && r.rotY === wantRotY,
+      `cross arm ${id} shrinks to road_end rotY=${wantRotY} (got ${r?.type} rotY=${r?.rotY})`,
+    );
+  }
+  for (const capId of ["r_-2_0", "r_2_0", "r_0_-2", "r_0_2"]) {
+    const cap = cross.roads.get(capId);
+    assert(cap?.type === "road_end", `cap ${capId} untouched (${cap?.type})`);
+  }
+  const crossLegality = validateMap({
+    schema: 1,
+    id: "x",
+    title: "x",
+    grid: 16,
+    entities: cross.toEntities(),
+  });
+  assert(crossLegality.ok, `retiled cross passes validateMap: ${crossLegality.issues.map((i) => i.message).join("; ") || "clean"}`);
+
+  // Fully intact valid networks must be a retile no-op (zero changeType calls).
+  const intact = new StubRoads([
+    road(0, 0, "road_end", 270),
+    road(1, 0, "road_straight", 90),
+    road(2, 0, "road_straight", 90),
+    road(3, 0, "road_end", 90),
+    road(1, 2, "road_t", 180),
+    road(0, 2, "road_end", 270),
+    road(2, 2, "road_end", 90),
+    road(1, 3, "road_end", 0),
+  ]);
+  retileRoadNeighborsOf(intact, 1, 0);
+  retileRoadNeighborsOf(intact, 2, 0);
+  retileRoadNeighborsOf(intact, 1, 2);
+  assert(intact.changeCalls === 0, `intact network retiling is a no-op (${intact.changeCalls} calls)`);
 }
 
 // --- Auto-tiling: every interface mask picks the right part + rotY ---

@@ -2,6 +2,8 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { getCatalogEntry } from "../catalog/registry";
 import { parseSceneJSON } from "./schema";
+import * as retile from "./retile";
+import type { Connections } from "../catalog/types";
 import {
   GRID_SIZE,
   gridToWorld,
@@ -162,6 +164,25 @@ export class SceneDocument {
     return true;
   }
 
+  /**
+   * Delete an entity; deleting a road re-tiles its four neighbors so the
+   * network never keeps stale shapes (§15.4). Removal + retiling commit as
+   * one undo step. If a stroke frame is already open, work inside it and
+   * leave its lifecycle alone.
+   */
+  removeEntityRetilingRoads(id: string): boolean {
+    const entity = this.getEntity(id);
+    const isRoad = entity !== undefined && entity.type.startsWith("road_");
+    const outerFrameOpen = this.undoFrame !== null;
+    if (!outerFrameOpen) this.openUndoFrame();
+    const ok = this.removeEntity(id);
+    if (ok && isRoad && entity) {
+      retile.retileRoadNeighborsOf(this, entity.gx, entity.gz);
+    }
+    if (!outerFrameOpen) this.closeUndoFrame();
+    return ok;
+  }
+
   setGridPosition(id: string, gx: number, gz: number): void {
     const entity = this.getEntity(id);
     if (!entity) return;
@@ -308,6 +329,23 @@ export class SceneDocument {
     entity.type = type;
     entity.rotY = rotY;
     this.rebuildEntity(id);
+  }
+
+  // --- Road auto-tiling (pure logic in scene/retile.ts) -------------------
+
+  /** Interfaces the road at this cell should have, per strict reciprocity. */
+  roadMaskForCell(gx: number, gz: number): Connections {
+    return retile.roadMaskForCell(this, gx, gz);
+  }
+
+  /** Re-pick the road at one cell to match its neighbors (no-op if clean). */
+  retileRoadAt(gx: number, gz: number): void {
+    retile.retileRoadAt(this, gx, gz);
+  }
+
+  /** Re-tile the four neighbors of a cell the road just left. */
+  retileRoadNeighborsOf(gx: number, gz: number): void {
+    retile.retileRoadNeighborsOf(this, gx, gz);
   }
 
   exportPretty(): string {

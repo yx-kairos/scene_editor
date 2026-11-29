@@ -137,7 +137,7 @@ export function mountEditorUI(
     const id = editor.selection;
     if (!id) return;
     editor.clearSelection();
-    doc.removeEntity(id);
+    doc.removeEntityRetilingRoads(id);
     refresh();
   });
 
