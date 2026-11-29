@@ -372,6 +372,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** **AI 管道实弹验证通过**：按 prompt 规则生成 41 实体环路街区 `ai_block_01`，一发过 `validateMap` 入库；列表页 / Play 双端打开渲染正确（路网互接、标线、立面、道具全对）。回路「生成 → 校验 → 入库 → 打开」全链路走通。
 - **2026-11-29** **§15.4 删路邻居重排落地**：EditorHost 私有 retile 逻辑下沉为 `core/scene/retile.ts` 纯函数（`RoadTilerHost` 接口 mock 即可无头测试）；删路（Del 键与按钮）统一走 `Document.removeEntityRetilingRoads`，删除+重排**一步撤销**（外层有 stroke frame 时不越权关闭）。空掩码收缩为 `road_end` stub，朝向优先级 = **指向被删格** > 保持原朝向 > 任一空侧；画线放置的邻居重排共用同一实现，`test-schema` 覆盖孤立收缩/封口十字/完好零改动 + 结果过 `validateMap`。已知边界：palette 放 base 压掉同格道路的**替换**路径仍不重排（原行为，未改）。
 - **2026-11-29** **§15.5 地图列表页落地**：`list.html` + `MapListApp`（原生 DOM 表格），`scenesApi.listSceneRows()` 只拉 `id,title,updated_at`（title 冗余列的用途兑现），按更新时间倒序，试玩/编辑直达链接；`vite build` 双入口（main/list）。仅匿名已发布图可见（RLS）。
+- **2026-11-29** **AI 管道第二轮实弹（新机克隆）**：仓库重新克隆、重建 `.env` 后核验三绿，再以「外部 LLM」身份按 prompt 生成 2 张新图（`ai_town_center_01` 环路+主街小镇中心 93 实体、`ai_downtown_01` 双街网格中心区 86 实体），**均第 1 轮通过 `validateMap`** 入库；匿名 REST 拉回 + Play 渲染 + 列表页三端验收通过，云端共 4 图。地图 JSON 存仓库外（`workspace/maps/`），不入库。
 
 ---
 
@@ -393,7 +394,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ## 14. 当前状态（截至 2026-11-29，交接快照）
 
 - **P0–P5 + §15.1–15.5 全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
-- **云端现有两张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）+ `ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）。地图总入口：`/list.html`。  
+- **云端现有四张图**：`demo_block`（演示街区，已清洗草地垫楼并用管道重传，30 实体）、`ai_block_01`（AI 生成 41 实体环路街区，Play/列表页渲染验收通过）、`ai_town_center_01`（AI 环路+主街小镇中心，93 实体）、`ai_downtown_01`（AI 双街网格中心区，86 实体）——后两张为 2026-11-29 第二轮管道实弹产物，三端验收通过。地图总入口：`/list.html`。  
 - 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
@@ -462,6 +463,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 | 编辑器测试脚本点击无效/行为诡异 | 合成 PointerEvent 的 move 带 `button:0`，Babylon 按 button 翻转按键状态，把拖拽切成按下/抬起 | 注入 move 必须 `button:-1`（真实鼠标如此） |
 | 浏览器自动化（ZCode 内置浏览器）验证编辑器交互全部失效：locator 点击挂起、真实坐标点击/合成 PointerEvent 都打不进 Babylon 画布（2026-11-29 实测，DOM 读态/导航/截图不受影响） | IAB 的输入递送层到不了页面事件管线，非本仓库 bug；页内 `el.click()` 对 **DOM 按钮**有效（画线工具激活可用此法），但画布拾取/画线无法合成 | 编辑器交互验证走两条路：① `npm run test:schema` 的 headless 断言（retile 等纯逻辑）；② 维护者真机鼠标。别再尝试自动化点击画布 |
 | 改了 `.env` 不生效 | Vite 只在启动读 env | 重启 dev server |
+| Play 打开大图先黑屏、HUD 已显示实体数 | 工厂仍在逐实体生成几何（首次 ~10s），非卡死非 bug | 等再判；自动化截图别在 6s 内下结论 |
 | 改了 `scripts/*.ts` 的类型错误 tsc 没报 | tsconfig 只 include `src` | 测试脚本要真跑 `npm run test:schema` |
 | 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
 | Git 历史拆 commit 后中间态编译不过 | 文件跨主题共用（registry 被道路/编辑器同轮依赖） | 拆提交前想清依赖方向：底层（catalog）先进，消费方（editor/app）后进；提交后逐 commit `tsc` 验证 |
