@@ -83,3 +83,20 @@ export async function saveSceneRow(json: {
   });
   if (error) throw new Error(`云端保存失败: ${error.message}`);
 }
+
+/**
+ * Lightweight index for the map list page (§15.5): the redundant title column
+ * lets us list without pulling any jsonb. Only published rows are readable.
+ */
+export async function listSceneRows(): Promise<
+  Array<{ id: string; title: string; updated_at: string }>
+> {
+  const c = getClient();
+  if (!c) throw new Error("Supabase 未配置（VITE_SUPABASE_*）");
+  const { data, error } = await c
+    .from("scenes")
+    .select("id,title,updated_at")
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error(`云端读取失败: ${error.message}`);
+  return (data ?? []) as Array<{ id: string; title: string; updated_at: string }>;
+}

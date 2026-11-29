@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>地图列表 · scene_editor</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #0b0d10;
+        color: #e8eaed;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        font-size: 13px;
+        display: flex;
+        justify-content: center;
+        padding: 32px 16px;
+        box-sizing: border-box;
+      }
+      .wrap {
+        width: 100%;
+        max-width: 720px;
+      }
+      h1 {
+        font-size: 16px;
+        color: #9ecbff;
+        margin: 0 0 4px;
+      }
+      .sub {
+        opacity: 0.6;
+        font-size: 12px;
+        margin-bottom: 14px;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: inherit;
+        border-radius: 6px;
+        padding: 6px 12px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      button:hover { background: rgba(255, 255, 255, 0.1); }
+      #status {
+        opacity: 0.6;
+        font-size: 12px;
+        min-height: 1.4em;
+        white-space: pre-wrap;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+      }
+      th, td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      }
+      th {
+        opacity: 0.5;
+        font-weight: 500;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      td .id {
+        opacity: 0.55;
+        font-family: ui-monospace, monospace;
+        font-size: 11px;
+      }
+      td time {
+        opacity: 0.7;
+        font-size: 12px;
+      }
+      td a {
+        color: #4da3ff;
+        text-decoration: none;
+        margin-right: 10px;
+      }
+      td a:hover { text-decoration: underline; }
+      .empty {
+        margin-top: 24px;
+        opacity: 0.6;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>地图列表</h1>
+      <div class="sub">云端 scenes 表 · 点击直达试玩 / 编辑</div>
+      <div class="bar">
+        <button id="btn-refresh" type="button">刷新</button>
+        <a href="/" style="color:#4da3ff;font-size:12px;text-decoration:none">打开编辑器 →</a>
+      </div>
+      <div id="status">加载中…</div>
+      <div id="list"></div>
+    </div>
+    <script type="module" src="/src/app/MapListApp.ts"></script>
+  </body>
+</html>

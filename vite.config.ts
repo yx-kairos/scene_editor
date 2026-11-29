@@ -26,5 +26,11 @@ export default defineConfig({
     target: "es2022",
     sourcemap: true,
     outDir: "dist",
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        list: fileURLToPath(new URL("./list.html", import.meta.url)),
+      },
+    },
   },
 });
