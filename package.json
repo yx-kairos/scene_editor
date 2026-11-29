@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "preview": "vite preview",
     "test:schema": "tsx scripts/test-schema.ts",
     "import:map": "tsx scripts/import-map.ts"
@@ -17,6 +17,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "tsx": "^4.20.5",
     "typescript": "~5.9.3",
     "vite": "^7.1.12"

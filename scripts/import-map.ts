@@ -41,10 +41,11 @@ function loadDotEnv(): void {
     if (!m || line.trim().startsWith("#")) continue;
     const key = m[1] as string;
     let value = (m[2] ?? "").trim();
+    const quote = value[0];
     if (
       value.length >= 2 &&
-      (value.startsWith('"') || value.startsWith("'")) &&
-      value.endsWith(value[0])
+      (quote === '"' || quote === "'") &&
+      value.endsWith(quote)
     ) {
       value = value.slice(1, -1);
     }
