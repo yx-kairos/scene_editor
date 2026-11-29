@@ -228,7 +228,9 @@ src/
 fixtures/
   demo_block.json         # 包内兜底小街区（路网全连通，勿破坏连通性）
 scripts/
-  test-schema.ts          # 无头测试（schema + 连通性 + autoTile 全掩码 + validateMap）
+  test-schema.ts          # 无头测试（schema + 连通性 + autoTile 全掩码 + validateMap + cell-overlap）
+  aiPrompt.ts             # AI 出图 prompt 生成器（从 registry 动态生成目录表，勿手写）
+  import-map.ts           # AI 出图 CLI：读 JSON → validateMap → 入库 → 打印 mapId（npm run import:map）
 .github/                  # 已清空（不上线，无 CI）
 .env                      # 本地凭据（已 gitignore，勿提交）
 ```
@@ -358,6 +360,12 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **2026-11-29** **大地图渲染方案调研结论**：现有「JSON 意图 + 代码工厂」架构**不用换**。渲染层加装配策略即可——编辑态保持独立 mesh（拾取/选中需要，几十~几百实体流畅）；Play 态/大图按 chunk（如 8×8 格）把工厂产物烘焙合并（merge）成少量大 mesh：静态几何合并比 thin instances 略快、且按 chunk 分区保留视锥剔除（thin instances 是一整个大对象会杀掉剔除，且不支持拾取）。触发条件：实体数超阈值（如 500）或进入 Play 模式。  
 - **2026-11-29** **title 双存约定**：`scenes` 行的 `title` 列是**冗余索引**（给列表页免拉大 JSON 用），真相永远是 `data.title`；保存时双写一致，读取以 `data` 为准，手改数据库列不算数。  
 - **2026-11-29** **格式契约可执行化**：`core/scene/validate.ts` 导出 `validateMap()`——schema + 道路接口连通性（互接、仅 road_end 允许断头）一站式校验，返回带 code 的 issue 列表供 AI 出图循环消费；`npm run test:schema` 已覆盖正反用例。
+- **2026-11-29** **validateMap 补占格冲突校验（§15.2）**：同格 base 零件 >1 即 issue（`code: "cell-overlap"`）。手工/AI 写的 JSON 绕过编辑器同格替换，此检查在契约层补齐该不变量；Loader/Play 路径**不加**此闸（消费方宽容，生产方严格）。fixture 中草地垫建筑的 4 处叠放已清理（编辑器摆楼本就会替换草地）。
+- **2026-11-29** **AI 出图管道三件套落地（§15.1，用户主目标）**：
+  1. **零件目录 prompt**：`scripts/aiPrompt.ts` 从 registry **动态生成**（目录表、params 白名单、接口掩码、rotY 旋转映射全部由代码推导）——目录加新零件 prompt 自动更新，禁止手写目录表；`npm run import:map -- --print-prompt` 输出。不新增 .md 文档（仓库红线）。
+  2. **CLI**：`npm run import:map -- <map.json>`（`--offline` 仅校验）——读 JSON（容忍 markdown 栅栏/BOM）→ `validateMap` → 失败打印可读 issue + 末行机器可读 JSON（喂回 LLM）→ 通过 `saveSceneRow` 入库 → 打印 mapId + 试玩/编辑 URL。退出码 0/1/2 = 成功/校验失败/用法·IO·云端错误。**LLM 调用不在本仓库**（外部 LLM 完成）。
+  3. **回路约定**：外部 LLM 生成 → CLI 校验失败带 issue 重试（prompt 里约定 ≤5 轮）→ 通过入库 → 编辑器/Play 打开微调。
+- **2026-11-29** **scenesApi env 读取兼容 Node**：`getEnv()` 先查 `import.meta.env`（Vite 浏览器）再查 `process.env`（tsx CLI）；`process` 以模块内 `declare` 声明、不装 `@types/node`（避免污染浏览器全局类型）。CLI 由脚本自带迷你 `.env` 解析器读根目录 `.env`（已有真实环境变量优先）。
 
 ---
 
@@ -385,7 +393,8 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - 质量门：`npm run typecheck` / `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
 - 代码已全部提交至 `main`（5 个主题 commit，每个可独立编译）；`.env` 不入库。  
 - 本仓库**暂不上线、无 CI**；RLS 匿名可写（收紧时 drop insert/update policy 即可）。  
-- 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。  
+- 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。
+- **AI 出图管道（§15.1）已落地**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端现留一张冒烟图 `ai_smoke_test`，可删。  
 
 ---
 
@@ -393,19 +402,19 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 
 按优先级排序；**动工前先读 §0/§1 定位，做完同步更新本文（§12 决策 + 本清单）。**
 
-### 15.1 AI 出图管道（下一个大件，用户主目标）
+### 15.1 AI 出图管道（✅ 2026-11-29 完成，用户主目标）
 
-- **做什么**：让 LLM 批量产出合法地图 JSON。三件套：
-  1. **零件目录 prompt**（给 LLM 的规范文本）：15 种 type id + params 白名单 + 坐标/rotY 规则 + 道路连通性规则（接口必须互接、仅 road_end 允许断头）+ 输出纯 JSON。素材直接取自 §4/§6 与 `validate.ts`。
-  2. **CLI 脚本**（`scripts/` 下，走 tsx，同 `test-schema` 模式）：读 JSON 文件 → `validateMap` → 把 issue 列表打回（可喂给 LLM 重试）→ 通过后 `saveSceneRow` 存云 → 打印 mapId。
-  3. **回路约定**：LLM 生成 → CLI 校验失败则带 issue 重试（≤N 次）→ 通过入库 → 编辑器/Play 打开微调。
-- **验收**：一条命令把一份 AI 生成的 JSON 变成可打开的 mapId；非法 JSON 报出可读错误。
-- **注意**：CLI 需要 `.env`（tsx 读 env 要手动 `dotenv` 或 `--env-file`）；LLM 调用本身**不在本仓库**（用户在外部 LLM 完成），仓库只负责校验与入库。
+- 三件套已落地（细节见 §12 决策）：
+  1. **零件目录 prompt**：`scripts/aiPrompt.ts` 从 registry 动态生成；`npm run import:map -- --print-prompt` 输出。
+  2. **CLI**：`npm run import:map -- <map.json>`（`--offline` 仅校验）；非法 JSON 报可读 issue + 机器可读 JSON。
+  3. **回路约定**：外部 LLM 生成 → CLI 带 issue 重试（≤5 轮）→ 通过入库 → 编辑器/Play 微调。
+- **验收已实测**：坏图（断头直线 + 同格叠放）退出码 1、5 条 issue 可读；好图一条命令入库 `ai_smoke_test`，匿名 REST 凭 mapId 拉回成功。
+- **注意**：CLI 需要 `.env`（脚本自带迷你解析器，不用额外依赖）；LLM 调用本身**不在本仓库**。
 
-### 15.2 validateMap 补占格冲突校验（小，建议随 15.1 一起做）
+### 15.2 validateMap 补占格冲突校验（✅ 2026-11-29 随 15.1 完成）
 
-- 现状：同格叠多个 base 零件（两楼一格）编辑器会替换、但**直接加载的 JSON 不报错**。  
-- 做法：validate.ts 增加一条检查——同格 base 零件 >1 即 issue（`code: "cell-overlap"`）。测试补正反例。
+- 已加：同格 base 零件 >1 即 issue（`code: "cell-overlap"`），测试补正反例（叠 base 拒 / overlay 压 base 过）。
+- fixture 中草地垫建筑的 4 处叠放已清理；Loader/Play 不加此闸（生产方严格、消费方宽容）。
 
 ### 15.3 大地图 chunk 烘焙装配（实体 >500 卡了再做）
 
@@ -446,6 +455,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 | 改了 `scripts/*.ts` 的类型错误 tsc 没报 | tsconfig 只 include `src` | 测试脚本要真跑 `npm run test:schema` |
 | 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
 | Git 历史拆 commit 后中间态编译不过 | 文件跨主题共用（registry 被道路/编辑器同轮依赖） | 拆提交前想清依赖方向：底层（catalog）先进，消费方（editor/app）后进；提交后逐 commit `tsc` 验证 |
+| src 里用 `process` 报 TS2580 / tsx 下 `import.meta.env` 不存在 | src 是纯浏览器 tsconfig（无 @types/node）；tsx 没有 Vite 的 env 注入 | 跨端读 env 一律走 `scenesApi.getEnv()`（先 import.meta.env 再 process.env）；`process` 用模块内 declare，别装 @types/node |
 
 ---
 
