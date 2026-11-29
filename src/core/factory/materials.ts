@@ -3,9 +3,21 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { Scene } from "@babylonjs/core/scene";
 import type { FacadeStyle } from "../scene/types";
 
-const cache = new Map<string, StandardMaterial>();
+/** Materials are cached per Babylon Scene (WeakMap) so a torn-down scene
+ *  takes its materials with it instead of leaking across scene swaps. */
+const cacheByScene = new WeakMap<Scene, Map<string, StandardMaterial>>();
 
-function mat(scene: Scene, key: string, color: Color3, opts?: { alpha?: number }): StandardMaterial {
+function mat(
+  scene: Scene,
+  key: string,
+  color: Color3,
+  opts?: { alpha?: number },
+): StandardMaterial {
+  let cache = cacheByScene.get(scene);
+  if (!cache) {
+    cache = new Map();
+    cacheByScene.set(scene, cache);
+  }
   const existing = cache.get(key);
   if (existing) {
     return existing;
@@ -19,6 +31,10 @@ function mat(scene: Scene, key: string, color: Color3, opts?: { alpha?: number }
   }
   cache.set(key, m);
   return m;
+}
+
+export function baseSoil(scene: Scene): StandardMaterial {
+  return mat(scene, "mat_base_soil", new Color3(0.14, 0.16, 0.13));
 }
 
 export function roadAsphalt(scene: Scene): StandardMaterial {
@@ -69,10 +85,12 @@ export function logicTrigger(scene: Scene): StandardMaterial {
   return mat(scene, "mat_logic_trigger", new Color3(0.9, 0.55, 0.15), { alpha: 0.35 });
 }
 
-/** Call when tearing down a scene to drop material cache entries for that scene. */
-export function clearMaterialCache(): void {
+/** Dispose all cached materials belonging to one scene. */
+export function clearMaterialCache(scene: Scene): void {
+  const cache = cacheByScene.get(scene);
+  if (!cache) return;
   for (const m of cache.values()) {
     m.dispose();
   }
-  cache.clear();
+  cacheByScene.delete(scene);
 }

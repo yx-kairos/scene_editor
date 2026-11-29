@@ -7,13 +7,22 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { GRID_SIZE } from "../core/scene/types";
+import { baseSoil } from "../core/factory/materials";
+
+export type EditorSceneOptions = {
+  /** Editor-only helpers (grid lines). Play mode turns them off. */
+  helpers?: boolean;
+};
 
 export type EditorScene = {
   scene: Scene;
   camera: ArcRotateCamera;
 };
 
-export function createEditorScene(engine: Engine): EditorScene {
+export function createEditorScene(
+  engine: Engine,
+  opts: EditorSceneOptions = {},
+): EditorScene {
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.08, 0.09, 0.11, 1);
 
@@ -35,30 +44,32 @@ export function createEditorScene(engine: Engine): EditorScene {
   hemi.intensity = 0.95;
   hemi.groundColor = new Color3(0.15, 0.15, 0.18);
 
-  // Invisible pick plane — reliable hit target for place / empty click
-  const pickGround = MeshBuilder.CreateGround(
-    "__pick_ground",
+  // Base terrain — visible and pickable everywhere, so tiles never float
+  // over a void and placement clicks always have a hit target.
+  const base = MeshBuilder.CreateGround(
+    "__base_ground",
     { width: GRID_SIZE * 40, height: GRID_SIZE * 40, subdivisions: 1 },
     scene,
   );
-  pickGround.position.y = -0.05;
-  pickGround.isPickable = true;
-  pickGround.visibility = 0;
-  pickGround.isVisible = true;
+  base.position.y = -0.05;
+  base.material = baseSoil(scene);
+  base.isPickable = true;
 
-  // Visual grid (not required for picking)
-  const grid = MeshBuilder.CreateGround(
-    "helper_grid",
-    { width: GRID_SIZE * 24, height: GRID_SIZE * 24, subdivisions: 24 },
-    scene,
-  );
-  grid.position.y = -0.02;
-  const gridMat = new StandardMaterial("helper_grid_mat", scene);
-  gridMat.diffuseColor = new Color3(0.12, 0.14, 0.16);
-  gridMat.specularColor = Color3.Black();
-  gridMat.wireframe = true;
-  grid.material = gridMat;
-  grid.isPickable = false;
+  if (opts.helpers !== false) {
+    // Visual grid (not required for picking)
+    const grid = MeshBuilder.CreateGround(
+      "helper_grid",
+      { width: GRID_SIZE * 24, height: GRID_SIZE * 24, subdivisions: 24 },
+      scene,
+    );
+    grid.position.y = -0.02;
+    const gridMat = new StandardMaterial("helper_grid_mat", scene);
+    gridMat.diffuseColor = new Color3(0.12, 0.14, 0.16);
+    gridMat.specularColor = Color3.Black();
+    gridMat.wireframe = true;
+    grid.material = gridMat;
+    grid.isPickable = false;
+  }
 
   return { scene, camera };
 }

@@ -6,9 +6,12 @@ import { createGround } from "../factory/ground";
 import { createBuilding } from "../factory/buildings";
 import { createProp } from "../factory/props";
 import { createLogic } from "../factory/logic";
-import { hasCatalogType as hasType } from "./types";
+import type { Connections, EntityLayer, ParamDef } from "./types";
 
-export { hasCatalogType, listCatalogTypeIds } from "./types";
+export { hasCatalogType, listCatalogTypeIds, rotateConnections } from "./types";
+export type { Connections, EntityLayer, ParamDef } from "./types";
+export { pickRoadType } from "./autoTile";
+export type { ConnMask, RoadPick } from "./autoTile";
 
 export type FactoryContext = {
   scene: Scene;
@@ -20,6 +23,12 @@ export type CatalogEntry = {
   label: string;
   /** Occupies one grid cell in v0. */
   footprint: { w: 1; d: 1 };
+  /** base: at most one per cell; overlay: coexists with base (props, logic). */
+  layer: EntityLayer;
+  /** Local-space road interfaces; roads only. */
+  connections?: Connections;
+  /** Editor-editable whitelisted params; drives the Inspector form. */
+  paramDefs?: readonly ParamDef[];
   create: (ctx: FactoryContext, instance: EntityInstance) => AbstractMesh;
 };
 
@@ -29,6 +38,17 @@ const entries: CatalogEntry[] = [
     category: "road",
     label: "直线道路",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    connections: { n: true, e: false, s: true, w: false },
+    paramDefs: [
+      {
+        key: "marking",
+        label: "标线",
+        type: "enum",
+        options: ["none", "dashed", "solid"],
+        default: "dashed",
+      },
+    ],
     create: (ctx, inst) => createRoad(ctx.scene, inst),
   },
   {
@@ -36,6 +56,8 @@ const entries: CatalogEntry[] = [
     category: "road",
     label: "转角道路",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    connections: { n: true, e: false, s: false, w: true },
     create: (ctx, inst) => createRoad(ctx.scene, inst),
   },
   {
@@ -43,6 +65,8 @@ const entries: CatalogEntry[] = [
     category: "road",
     label: "T 字路口",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    connections: { n: true, e: true, s: false, w: true },
     create: (ctx, inst) => createRoad(ctx.scene, inst),
   },
   {
@@ -50,6 +74,8 @@ const entries: CatalogEntry[] = [
     category: "road",
     label: "十字路口",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    connections: { n: true, e: true, s: true, w: true },
     create: (ctx, inst) => createRoad(ctx.scene, inst),
   },
   {
@@ -57,6 +83,8 @@ const entries: CatalogEntry[] = [
     category: "road",
     label: "尽端路",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    connections: { n: true, e: false, s: false, w: false },
     create: (ctx, inst) => createRoad(ctx.scene, inst),
   },
   {
@@ -64,6 +92,7 @@ const entries: CatalogEntry[] = [
     category: "ground",
     label: "草地",
     footprint: { w: 1, d: 1 },
+    layer: "base",
     create: (ctx, inst) => createGround(ctx.scene, inst),
   },
   {
@@ -71,6 +100,7 @@ const entries: CatalogEntry[] = [
     category: "ground",
     label: "广场",
     footprint: { w: 1, d: 1 },
+    layer: "base",
     create: (ctx, inst) => createGround(ctx.scene, inst),
   },
   {
@@ -78,6 +108,16 @@ const entries: CatalogEntry[] = [
     category: "building",
     label: "一层建筑",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    paramDefs: [
+      {
+        key: "facade",
+        label: "立面",
+        type: "enum",
+        options: ["concrete", "brick", "plaster"],
+        default: "concrete",
+      },
+    ],
     create: (ctx, inst) => createBuilding(ctx.scene, inst),
   },
   {
@@ -85,6 +125,16 @@ const entries: CatalogEntry[] = [
     category: "building",
     label: "两层建筑",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    paramDefs: [
+      {
+        key: "facade",
+        label: "立面",
+        type: "enum",
+        options: ["concrete", "brick", "plaster"],
+        default: "concrete",
+      },
+    ],
     create: (ctx, inst) => createBuilding(ctx.scene, inst),
   },
   {
@@ -92,6 +142,16 @@ const entries: CatalogEntry[] = [
     category: "building",
     label: "三层建筑",
     footprint: { w: 1, d: 1 },
+    layer: "base",
+    paramDefs: [
+      {
+        key: "facade",
+        label: "立面",
+        type: "enum",
+        options: ["concrete", "brick", "plaster"],
+        default: "concrete",
+      },
+    ],
     create: (ctx, inst) => createBuilding(ctx.scene, inst),
   },
   {
@@ -99,6 +159,10 @@ const entries: CatalogEntry[] = [
     category: "prop",
     label: "路灯",
     footprint: { w: 1, d: 1 },
+    layer: "overlay",
+    paramDefs: [
+      { key: "lit", label: "点亮", type: "boolean", default: true },
+    ],
     create: (ctx, inst) => createProp(ctx.scene, inst),
   },
   {
@@ -106,6 +170,7 @@ const entries: CatalogEntry[] = [
     category: "prop",
     label: "垃圾桶",
     footprint: { w: 1, d: 1 },
+    layer: "overlay",
     create: (ctx, inst) => createProp(ctx.scene, inst),
   },
   {
@@ -113,6 +178,7 @@ const entries: CatalogEntry[] = [
     category: "prop",
     label: "长椅",
     footprint: { w: 1, d: 1 },
+    layer: "overlay",
     create: (ctx, inst) => createProp(ctx.scene, inst),
   },
   {
@@ -120,6 +186,7 @@ const entries: CatalogEntry[] = [
     category: "logic",
     label: "出生点",
     footprint: { w: 1, d: 1 },
+    layer: "overlay",
     create: (ctx, inst) => createLogic(ctx.scene, inst),
   },
   {
@@ -127,6 +194,10 @@ const entries: CatalogEntry[] = [
     category: "logic",
     label: "触发盒",
     footprint: { w: 1, d: 1 },
+    layer: "overlay",
+    paramDefs: [
+      { key: "action", label: "触发行为", type: "string", default: "", maxLength: 128 },
+    ],
     create: (ctx, inst) => createLogic(ctx.scene, inst),
   },
 ];
@@ -145,16 +216,4 @@ export function getCatalogEntry(type: CatalogTypeId): CatalogEntry {
 
 export function listCatalog(): readonly CatalogEntry[] {
   return entries;
-}
-
-/** Runtime check that registry is complete vs type list. */
-export function assertRegistryComplete(): void {
-  for (const t of entries.map((e) => e.type)) {
-    if (!hasType(t)) {
-      throw new Error(`Registry entry missing from CATALOG_TYPE_IDS: ${t}`);
-    }
-  }
-  if (entries.length !== new Set(entries.map((e) => e.type)).size) {
-    throw new Error("Duplicate catalog type in registry");
-  }
 }
