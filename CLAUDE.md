@@ -1,8 +1,9 @@
 # scene_editor — 项目唯一文档
 
-> 最后更新：2026-11-28  
+> 最后更新：2026-11-29（完成 P0–P5 闭环 + 撤销/智能道路 + 格式校验器；详见 §14/§15）  
 > 适用对象：本项目维护者与 AI 编码助手  
-> **仓库里只维护这一份说明文档。** 不新增 README / PLAN / 其它 `.md`（代码旁注释除外）。
+> **仓库里只维护这一份说明文档。** 不新增 README / PLAN / 其它 `.md`（代码旁注释除外）。  
+> **新会话必读顺序：§0 → §1 → §14 → §15（待办） → §16（踩坑速查）。**
 
 ---
 
@@ -38,7 +39,7 @@
 | 层级 | 选择 | 理由 | 明确不选 |
 | --- | --- | --- | --- |
 | 3D 引擎 | **Babylon.js 9.x**（`@babylonjs/core` ES6 按需导入） | 官方 **GizmoManager + UtilityLayer** 适合嵌入式编辑器；MeshBuilder 程序化几何成熟；与既有技能连续；9.x 持续更新（调研时 npm 已至 9.38） | Three.js / R3F（另一套生态）；完整桌面 **Babylon Editor**（重、不贴「JSON 意图 + 工厂」模型）；把 Inspector 当正式关卡编辑器 |
-| 物理（后期） | 需要角色碰撞时再接 **Havok**（`@babylonjs/havok`） | 官方路径清晰 | 第一期不做物理，格子摆放即可 |
+| 物理 | ~~Havok~~ **已移出本项目**（本项目不是游戏，行走/碰撞归消费方游戏，见 §1） | — | 本仓库不做任何物理 |
 | 构建 | **Vite** + **TypeScript strict** | 快、简单、与 Babylon ES6 友好 | Webpack 除非有强理由 |
 | 校验 | **Zod** | SceneJSON / params 白名单运行时校验，加载前失败即拒 | 手写 if 校验散落各处 |
 | UI 壳 | 第一期 **原生 DOM + CSS**（或极薄一层）；3D 视口全屏，侧栏面板 | 避免过早绑死 React/Solid；编辑器逻辑与渲染分离 | 第一期不上完整设计系统 |
@@ -185,49 +186,51 @@ type EntityInstance = {
 | type | 说明 | params |
 | --- | --- | --- |
 | `spawn_player` | 出生点（每图建议 1） | 无（朝向用 rotY） |
-| `trigger_box` | 触发体积（逻辑后接） | `action?: string`（先存字符串，行为表后挂） |
+| `trigger_box` | 触发体积 | `action?: string`（**只是数据**；含义由消费方游戏解释，本项目不做行为系统） |
 
 **扩展规则：** 新零件 = ① 目录登记 ② Zod 白名单 ③ 工厂函数 ④（可选）行为模块。禁止在 Loader 里写死 `if (type === ...)` 长链；统一 `registry.get(type).create(ctx, instance)`。
 
 ---
 
-## 7. 目录结构（建议落地）
+## 7. 目录结构（实际落地，与仓库一致）
 
 ```
 src/
-  main.ts                 # 入口：模式 play | edit
+  main.ts                 # 入口：?mode=play|edit、?mapId=
   app/
-    EditorApp.ts          # 编辑器壳：面板 + 视口
-    PlayApp.ts            # 只读加载试玩
+    EditorApp.ts          # 编辑器壳：引擎+文档+Host+UI 装配、云端加载、相机取景
+    PlayApp.ts            # 只读加载试玩（云端优先、fixture 兜底）
   core/
     scene/
-      types.ts            # SceneJSON 类型
-      schema.ts           # Zod schema（单一真相）
-      loadScene.ts        # JSON → 场景
-      exportScene.ts      # 场景状态 → JSON
+      types.ts            # SceneJSON 类型 + GRID_SIZE + gridToWorld
+      schema.ts           # Zod schema（单一真相，含重复 id 校验）
+      loadScene.ts        # 参考消费方：校验 + 逐实体经工厂生成（游戏加载地图照它抄）
+      exportScene.ts      # sceneToPrettyJSON（导出前再过一遍 schema）
+      validate.ts         # validateMap()：格式契约可执行校验（AI 管道把关入口）
+      Document.ts         # SceneDocument：内存文档、撤销栈、图层替换、网格增删改
     catalog/
-      registry.ts         # type → 定义
-      types.ts            # CatalogTypeId 联合类型
-      definitions/        # 每个 type 一份元数据
+      registry.ts         # CatalogEntry 表（含 connections/paramDefs/layer）+ re-export
+      types.ts            # CATALOG_TYPE_IDS、Connections、rotateConnections、ParamDef
+      autoTile.ts         # pickRoadType(mask)：接口掩码 → 零件+rotY（AI 铺路地基）
     factory/
-      roads.ts
-      ground.ts
-      buildings.ts
-      props.ts
-      logic.ts
+      roads.ts            # 接口驱动的道路几何（中心垫+臂+人行道+标线）
+      ground.ts / buildings.ts / props.ts / logic.ts
+      materials.ts        # 按 Scene 隔离的材质缓存（WeakMap）
     net/
-      scenesApi.ts        # Supabase：getById / upsert
+      scenesApi.ts        # Supabase：fetchSceneRow / saveSceneRow / isScenesApiConfigured
   editor/
-    EditorHost.ts         # GizmoManager、选择、吸附
-    Palette.ts            # 零件面板
-    Inspector.ts          # params 表单（按白名单生成）
+    EditorHost.ts         # 拾取、Gizmo 吸附、智能道路画线、快捷键
+    ui.ts                 # 面板 DOM：零件库、Inspector、撤销/重做、导入导出、云端
   engine/
     createEngine.ts
-    createScene.ts        # 相机/光/地面辅助格
-  fixtures/
-    demo_block.json       # 包内兜底小街区
-public/
-  （尽量空；无大地图资产）
+    createScene.ts        # 相机/光/基底地面/辅助格（helpers 开关）
+    sideEffects.ts        # Babylon 副作用导入（含 Culling/ray！勿删）
+fixtures/
+  demo_block.json         # 包内兜底小街区（路网全连通，勿破坏连通性）
+scripts/
+  test-schema.ts          # 无头测试（schema + 连通性 + autoTile 全掩码 + validateMap）
+.github/                  # 已清空（不上线，无 CI）
+.env                      # 本地凭据（已 gitignore，勿提交）
 ```
 
 ---
@@ -244,31 +247,39 @@ public/
 
 ---
 
-## 9. Supabase
+## 9. Supabase（已接通，真实状态）
 
-### 9.1 表（建议）
+### 9.1 项目与表（已建）
+
+- 项目 ref：`llywuqhguvcscfpnldhm`，URL：`https://llywuqhguvcscfpnldhm.supabase.co`。  
+- 凭据在本地 `.env`（`VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`，后者是新式 `sb_publishable_` key，等价旧 anon key；已 gitignore，**不提交、不写进本文**）。  
+- 云端已有一张图：`demo_block`（演示街区，与 fixtures 同源）。  
+- 表结构：
 
 ```sql
 create table public.scenes (
   id text primary key,           -- mapId
-  title text not null,
+  title text not null,           -- 冗余索引（给列表页用）；真相永远是 data.title
   schema_version int not null default 1,
   data jsonb not null,           -- 完整 SceneJSON
   published boolean not null default false,
   updated_at timestamptz not null default now()
 );
+alter table public.scenes enable row level security;
 
--- 匿名可读已发布；写需要 service role 或后续再加 Auth
-create policy "read published"
-  on public.scenes for select
-  using (published = true);
+create policy "read published" on public.scenes for select to anon using (published = true);
+create policy "anon insert"   on public.scenes for insert to anon with check (true);
+create policy "anon update"   on public.scenes for update to anon using (true) with check (true);
 ```
+
+- **RLS 现状 = 匿名可读写**（用户拍板，v1 自用）。将来要收紧：drop 后两条 insert/update policy 即变只读。  
+- Management API 操作（远程执行 SQL）需要用户提供的 Personal Access Token（`sbp_...`，Dashboard → Account → Access Tokens 生成）；token 不进仓库、不进本文。
 
 ### 9.2 客户端
 
-- env：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`。  
-- 未配置时：仅 fixtures + 本地导出，不崩溃。  
-- Free 档：500MB DB / 1GB Storage / 闲置约 1 周暂停——**只存 JSON 可长期待在 Free**；勿把大模型塞进 Storage 当主路径。
+- env：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`。改 env 后**必须重启 dev server**（Vite 只在启动时读）。  
+- 未配置时：云端按钮禁用、仅 fixtures + 本地导出，不崩溃。  
+- Free 档：500MB DB / 1GB Storage / 闲置约 1 周暂停（用户已知，接受）——只存 JSON 可长期留在 Free。
 
 ---
 
@@ -293,8 +304,9 @@ create policy "read published"
 
 ### 10.4 测试与验收
 
-- `npm run typecheck` / `build` 必过。  
-- 最小：**schema 单测**（合法/非法 JSON）+ **fixtures 加载不丢实体数量**。  
+- `npm run typecheck` / `npm run build` / `npm run test:schema` 三样必过再提交。  
+- `npm run test:schema` 覆盖：schema 合法/非法、fixture 经 `validateMap` 连通性、autoTile 16 种掩码、validateMap 正反用例。  
+- **注意：`scripts/` 不在 tsconfig include 里**——测试脚本里的类型错误/死代码 `tsc` 抓不到，改完测试脚本要真跑一次。  
 - 人工：编辑器导出 → 清空场景 → 再加载 → 位姿一致。
 
 ### 10.5 Git
@@ -310,16 +322,16 @@ create policy "read published"
 
 ---
 
-## 11. 分阶段交付（顺序不可颠倒）
+## 11. 分阶段交付（**P0–P5 已全部完成**，此表留作历史）
 
-| 阶段 | 交付物 | 验收 |
-| --- | --- | --- |
-| **P0** | Vite+TS 工程、Babylon 空场景、Zod SceneJSON、`fixtures/demo_block.json`、Loader 能生成道路+草地+1 栋楼 | 刷新页面从 fixture 稳定复现 |
-| **P1** | Catalog 注册表 + 上表 v0 全部工厂 | 每种 type 至少出现在 fixture 一次 |
-| **P2** | EditorHost：点击选中、Gizmo 平移吸附、90° 旋转、删除、Palette 放置 | 导出 JSON 与画面一致 |
-| **P3** | Inspector 按白名单编辑 params；本地下载/上传 JSON 文件 | 改 facade/marking 再加载仍在 |
-| **P4** | Supabase 表 + getById + 编辑器保存（published） | 仅 mapId 冷启动加载成功 |
-| **P5** | 只读 Play 模式；断网走 fixture | 闭环演示可录屏 |
+| 阶段 | 交付物 | 验收 | 状态 |
+| --- | --- | --- | --- |
+| **P0** | Vite+TS 工程、Babylon 空场景、Zod SceneJSON、fixture、Loader | 刷新稳定复现 | ✅ |
+| **P1** | Catalog 注册表 + v0 全部工厂 | 每 type 出现于 fixture | ✅ |
+| **P2** | 点击选中、Gizmo 吸附、旋转、删除、Palette | 导出与画面一致 | ✅ |
+| **P3** | Inspector params 表单；本地导入/导出 | 改 facade/marking 重载仍在 | ✅ |
+| **P4** | Supabase 表 + getById + 云端保存 | 仅 mapId 冷启动加载成功 | ✅ |
+| **P5** | 只读 Play 模式；断网走 fixture | 闭环演示 | ✅ |
 
 之后才做：多格建筑、Prefab 组合件、AI 出图管道（LLM → 格子序列 → validateMap）、chunk 烘焙装配、地图列表页。~~Havok 行走~~ 已移出本项目（不是游戏，见 §1）。
 
@@ -364,12 +376,82 @@ create policy "read published"
 
 ---
 
-## 14. 当前状态
+## 14. 当前状态（截至 2026-11-29）
 
-- **P0–P5 全部完成，五条闭环验收全部实测通过（2026-11-29）**。Supabase 云端已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置时回退内置 fixture。  
-- 编辑器：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除、Inspector 改 params、导入/导出 JSON、云端保存/加载、**撤销/重做（Ctrl+Z/Y）**、**✨智能道路画线（自动选型+邻居重排）**。  
+- **P0–P5 全部完成，五条闭环验收全部实测通过。** 云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
+- 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。  
-- 格式契约：`validateMap()` 可执行校验（schema + 道路连通性），AI 出图管道的把关入口；游戏侧按 §4 + `loadSceneFromData` 参考实现加载。  
-- 测试：`npm run test:schema` 覆盖 schema 合法/非法 + fixture 连通性（经 validateMap）+ autoTile 全掩码 + validateMap 正反用例；`npm run build` 通过。  
-- 暂不上线部署；RLS 匿名可写（见 §12），收紧留给需要时。  
-- 下一步候选（按定位排序）：**AI 出图管道**（LLM prompt + 格子序列 → validateMap 回路）、大地图 chunk 烘焙装配、多格建筑（需要时）、地图列表页（自用）、「bldg_shop」等新零件（只改 catalog + factory）。
+- 格式契约：`validateMap()`（schema + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
+- 质量门：`npm run typecheck` / `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
+- 代码已全部提交至 `main`（5 个主题 commit，每个可独立编译）；`.env` 不入库。  
+- 本仓库**暂不上线、无 CI**；RLS 匿名可写（收紧时 drop insert/update policy 即可）。  
+- 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。  
+
+---
+
+## 15. 待办清单（新会话从这里接活）
+
+按优先级排序；**动工前先读 §0/§1 定位，做完同步更新本文（§12 决策 + 本清单）。**
+
+### 15.1 AI 出图管道（下一个大件，用户主目标）
+
+- **做什么**：让 LLM 批量产出合法地图 JSON。三件套：
+  1. **零件目录 prompt**（给 LLM 的规范文本）：15 种 type id + params 白名单 + 坐标/rotY 规则 + 道路连通性规则（接口必须互接、仅 road_end 允许断头）+ 输出纯 JSON。素材直接取自 §4/§6 与 `validate.ts`。
+  2. **CLI 脚本**（`scripts/` 下，走 tsx，同 `test-schema` 模式）：读 JSON 文件 → `validateMap` → 把 issue 列表打回（可喂给 LLM 重试）→ 通过后 `saveSceneRow` 存云 → 打印 mapId。
+  3. **回路约定**：LLM 生成 → CLI 校验失败则带 issue 重试（≤N 次）→ 通过入库 → 编辑器/Play 打开微调。
+- **验收**：一条命令把一份 AI 生成的 JSON 变成可打开的 mapId；非法 JSON 报出可读错误。
+- **注意**：CLI 需要 `.env`（tsx 读 env 要手动 `dotenv` 或 `--env-file`）；LLM 调用本身**不在本仓库**（用户在外部 LLM 完成），仓库只负责校验与入库。
+
+### 15.2 validateMap 补占格冲突校验（小，建议随 15.1 一起做）
+
+- 现状：同格叠多个 base 零件（两楼一格）编辑器会替换、但**直接加载的 JSON 不报错**。  
+- 做法：validate.ts 增加一条检查——同格 base 零件 >1 即 issue（`code: "cell-overlap"`）。测试补正反例。
+
+### 15.3 大地图 chunk 烘焙装配（实体 >500 卡了再做）
+
+- 编辑态保持独立 mesh；Play 态/大图按 8×8 chunk merge 工厂产物（结论见 §12 决策）。  
+- 触发：实体数阈值或 Play 模式。别提前做。
+
+### 15.4 删除道路后的邻居重排（小）
+
+- 现状：手动 Del 一条路，邻居保持旧形状可能留断头接口（撤销能兜底）。  
+- 做法：`removeEntity` 后对四邻调用已有 `retileCell` 逻辑（现私有于 EditorHost，需下沉到 Document 或共享模块）。
+
+### 15.5 地图列表页（自用，随时可做）
+
+- 简单页面：`select id,title,updated_at from scenes`（title 列就是为此留的冗余索引）→ 点击打开 `?mode=play&mapId=`。  
+- 用户说过"后面会关闭所有权限只给自己用"。
+
+### 15.6 新零件（需求出现才做）
+
+- `bldg_shop` 等：只改 catalog + factory + schema 枚举 + 测试，管道不变。  
+- 多格建筑（2×2/L 形）：**影响 schema**（footprint 字段）与占格检测，需求出现再立项。
+
+### 15.7 杂项
+
+- Play 模式相机构图可微调（更远/更平视角，现有 radius=80 俯视）。  
+- 构建产物 1.4MB（gzip 345KB）：上线前可代码分割（Play 不打编辑器代码），暂无压力。  
+
+---
+
+## 16. 踩坑速查（新会话先看，别再交一遍学费）
+
+| 症状 | 原因 | 解法 |
+| --- | --- | --- |
+| 画面全黑、`scene.pick` 全 miss、材质永远 not ready | 缺 Babylon 副作用导入（曾缺 `Culling/ray`） | `engine/sideEffects.ts` 按需补导入；删导入前先全局搜用途 |
+| dev 环境双 Babylon 实例/材质全挂 | 中途新增依赖触发 Vite 二次优化，浏览器缓存两代 chunk | `vite.config.ts` 已 `optimizeDeps.include` 全量预打包；复发时换端口（新 origin 绕开 immutable 缓存）+ 删 `node_modules/.vite` |
+| 删除零件后全场变黑/失效 | mesh dispose 连带销毁共享材质（Babylon 不查共享） | Document 里统一 `dispose(false, false)`，材质归缓存管 |
+| 编辑器测试脚本点击无效/行为诡异 | 合成 PointerEvent 的 move 带 `button:0`，Babylon 按 button 翻转按键状态，把拖拽切成按下/抬起 | 注入 move 必须 `button:-1`（真实鼠标如此） |
+| 改了 `.env` 不生效 | Vite 只在启动读 env | 重启 dev server |
+| 改了 `scripts/*.ts` 的类型错误 tsc 没报 | tsconfig 只 include `src` | 测试脚本要真跑 `npm run test:schema` |
+| 编辑器操作没报错但场景没变化 | 多数方法对"无变化"做静默早退（同格/同值/同型） | 属设计行为；调试时在 Document 方法里临时加 trace |
+| Git 历史拆 commit 后中间态编译不过 | 文件跨主题共用（registry 被道路/编辑器同轮依赖） | 拆提交前想清依赖方向：底层（catalog）先进，消费方（editor/app）后进；提交后逐 commit `tsc` 验证 |
+
+---
+
+## 17. 协作偏好（维护者的工作习惯）
+
+- 交流用**中文大白话**；给维护者汇报要**清单化、分优先级**，重要决策列成「现状 / 风险 / 需要你拍板什么」让他直接回答。  
+- 维护者决策风格：给推荐项 + 让他拍板；拍板后放心执行、不必反复确认。  
+- 有凭据类信息（密码/token）时：用完提醒去 revoke/reset；**任何密钥不进仓库、不进本文**。  
+- 完成一轮工作后：三绿（typecheck/test/build）→ 按 `feat|fix|docs|chore:` 规范分组提交 → 同步更新本文。
