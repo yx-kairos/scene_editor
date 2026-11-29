@@ -10,9 +10,28 @@ import { SCHEMA_VERSION } from "../scene/types";
 
 let client: SupabaseClient | null = null;
 
+/**
+ * Under plain Node (AI-pipeline CLI via tsx) `process` exists; in the browser
+ * bundle it doesn't. Declared module-locally to avoid pulling in @types/node.
+ */
+declare const process: { env?: Record<string, string | undefined> } | undefined;
+
+/**
+ * Read VITE_* env in both runtimes: Vite injects `import.meta.env` in the
+ * browser; the CLI runs the same module under plain Node (tsx), where only
+ * process.env exists (loaded from .env by the script).
+ */
+function getEnv(key: string): string | undefined {
+  const metaEnv = (import.meta as { env?: Record<string, string | undefined> })
+    .env;
+  const fromMeta = metaEnv?.[key];
+  if (fromMeta !== undefined) return fromMeta;
+  return typeof process === "undefined" ? undefined : process.env?.[key];
+}
+
 function getClient(): SupabaseClient | null {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const url = getEnv("VITE_SUPABASE_URL");
+  const key = getEnv("VITE_SUPABASE_ANON_KEY");
   if (!url || !key) return null;
   client ??= createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
