@@ -13,6 +13,7 @@ import type { RotY } from "./types";
 export type ValidationIssue = {
   code:
     | "schema"
+    | "cell-overlap"
     | "road-void-interface"
     | "road-mismatch";
   message: string;
@@ -49,6 +50,25 @@ export function validateMap(raw: unknown): ValidationResult {
   }
 
   const scene = parsed.data;
+
+  // One base part per cell (road/ground/building); overlays may coexist.
+  // Hand-written or AI JSON bypasses the editor's same-cell replacement,
+  // so the contract enforces the invariant here.
+  const baseByCell = new Map<string, typeof scene.entities[number]>();
+  for (const e of scene.entities) {
+    if (getCatalogEntry(e.type).layer !== "base") continue;
+    const key = `${e.gx},${e.gz}`;
+    const prev = baseByCell.get(key);
+    if (prev) {
+      issues.push({
+        code: "cell-overlap",
+        message: `cell (${e.gx},${e.gz}) has multiple base parts: "${prev.id}" (${prev.type}) and "${e.id}" (${e.type})`,
+        entityId: e.id,
+      });
+    } else {
+      baseByCell.set(key, e);
+    }
+  }
 
   // Road interface connectivity: every interface must meet a matching one.
   // Only road_end may point into void (a deliberate dead end).

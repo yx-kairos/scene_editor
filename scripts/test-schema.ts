@@ -137,6 +137,37 @@ if (parsed.success) {
     ],
   });
   assert(pairCheck.ok, `validateMap accepts connected end pair: ${pairCheck.issues.map((i) => i.message).join("; ") || "no issues"}`);
+
+  // Two base parts in one cell must be rejected (cell-overlap).
+  const overlapCheck = validateMap({
+    schema: 1,
+    id: "x",
+    title: "x",
+    grid: 16,
+    entities: [
+      { id: "g", type: "ground_grass", gx: 0, gz: 0, rotY: 0 },
+      { id: "b", type: "bldg_1f", gx: 0, gz: 0, rotY: 0 },
+    ],
+  });
+  assert(!overlapCheck.ok, "validateMap rejects two base parts in one cell");
+  assert(
+    overlapCheck.issues.some((i) => i.code === "cell-overlap"),
+    "cell-overlap issue reported with code",
+  );
+
+  // An overlay on top of a base part is fine (props/logic coexist).
+  const overlayCheck = validateMap({
+    schema: 1,
+    id: "x",
+    title: "x",
+    grid: 16,
+    entities: [
+      { id: "b", type: "bldg_1f", gx: 0, gz: 0, rotY: 0 },
+      { id: "l", type: "prop_streetlight", gx: 0, gz: 0, rotY: 0 },
+      { id: "s", type: "spawn_player", gx: 0, gz: 0, rotY: 0 },
+    ],
+  });
+  assert(overlayCheck.ok, `validateMap accepts overlays stacked on base: ${overlayCheck.issues.map((i) => i.message).join("; ") || "no issues"}`);
 }
 
 // --- Auto-tiling: every interface mask picks the right part + rotY ---
