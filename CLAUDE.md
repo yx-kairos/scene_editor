@@ -275,6 +275,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 ```
 
 - **RLS 现状 = 匿名可读写**（用户拍板，v1 自用）。将来要收紧：drop 后两条 insert/update policy 即变只读。  
+- **没有 delete policy**：anon 删不掉行（DELETE 静默 0 行）。清行要走 Supabase Dashboard（Table Editor 手删）或 Management API token（`sbp_...`，用完 revoke）。
 - Management API 操作（远程执行 SQL）需要用户提供的 Personal Access Token（`sbp_...`，Dashboard → Account → Access Tokens 生成）；token 不进仓库、不进本文。
 
 ### 9.2 客户端
@@ -394,7 +395,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - 代码已全部提交至 `main`（5 个主题 commit，每个可独立编译）；`.env` 不入库。  
 - 本仓库**暂不上线、无 CI**；RLS 匿名可写（收紧时 drop insert/update policy 即可）。  
 - 本地运行：`npm install` → `npm run dev`（默认 5173；本机开发常用 5200 端口）→ 浏览器打开。Play 直达：`?mode=play&mapId=demo_block`。
-- **AI 出图管道（§15.1）已落地**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端现留一张冒烟图 `ai_smoke_test`，可删。  
+- **AI 出图管道（§15.1）已落地**：`npm run import:map -- --print-prompt` 拿 prompt → 外部 LLM 生成 JSON → `npm run import:map -- 文件.json` 校验入库拿 mapId（`--offline` 仅校验）。云端 `demo_block` 已用管道重传，与清洗后 fixture 语义一致（jsonb 不保键序，比较要忽略键序）。  
 
 ---
 
