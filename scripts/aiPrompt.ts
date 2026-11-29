@@ -113,6 +113,9 @@ ${rotationTable()}
 # 零件目录(唯一合法的 type 与 params,共 ${listCatalog().length} 种)
 ${catalogTable()}
 
+# 关于 \`model_ref\`(自定义模型)
+- 暂**不要**生成 model_ref 实体:它引用的参数化配方(models)无法凭空编造,除非用户在输入里显式给出可内嵌的 models 数组。
+
 # 最小合法示例(可扩展,不可缩水掉必填字段)
 \`\`\`
 {

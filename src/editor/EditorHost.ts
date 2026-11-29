@@ -9,7 +9,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { SceneDocument } from "../core/scene/Document";
-import type { CatalogTypeId } from "../core/scene/types";
+import type { EntityParams, CatalogTypeId } from "../core/scene/types";
 import { pickRoadType } from "../core/catalog/registry";
 
 export type EditorHostCallbacks = {
@@ -47,6 +47,7 @@ export class EditorHost {
   private readonly anchor: AbstractMesh;
   private selectedId: string | null = null;
   private placeType: CatalogTypeId | null = null;
+  private placeParams: EntityParams | null = null;
   private placeTool: PlaceTool = null;
   private dragging = false;
   private roadStroke = false;
@@ -146,8 +147,9 @@ export class EditorHost {
 
       // Place mode: any hit with a point (ground or entity surface)
       if (this.placeType) {
-        const created = this.doc.addEntity(this.placeType, cell.gx, cell.gz, 0);
+        const created = this.doc.addEntity(this.placeType, cell.gx, cell.gz, 0, this.placeParams ?? undefined);
         this.placeType = null;
+        this.placeParams = null;
         this.select(created.id);
         this.cb.onDocumentChange();
         return;
@@ -185,9 +187,10 @@ export class EditorHost {
     return this.selectedId;
   }
 
-  setPlaceType(type: CatalogTypeId | null): void {
+  setPlaceType(type: CatalogTypeId | null, params?: EntityParams): void {
     this.placeType = type;
     this.placeTool = null;
+    this.placeParams = params ?? null;
     if (type) {
       this.clearSelection();
     }
@@ -195,6 +198,11 @@ export class EditorHost {
 
   getPlaceType(): CatalogTypeId | null {
     return this.placeType;
+  }
+
+  /** Preset params for the pending placement (model_ref → params.model). */
+  getPlaceParams(): EntityParams | null {
+    return this.placeParams;
   }
 
   setPlaceTool(tool: PlaceTool): void {
@@ -319,6 +327,7 @@ export class EditorHost {
 
     if (ev.key === "Escape") {
       this.placeType = null;
+      this.placeParams = null;
       this.placeTool = null;
       this.clearSelection();
       this.cb.onDocumentChange();

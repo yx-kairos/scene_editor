@@ -2,6 +2,13 @@ import { listCatalog, getCatalogEntry, type CatalogEntry } from "../core/catalog
 import type { ParamDef } from "../core/catalog/types";
 import type { SceneDocument } from "../core/scene/Document";
 import type { EntityParams } from "../core/scene/types";
+import type { ModelDef } from "../core/models/types";
+import { safeParseModelDef } from "../core/models/schema";
+import {
+  fetchModelRow,
+  isModelsApiConfigured,
+  listModelRows,
+} from "../core/net/modelsApi";
 import {
   fetchSceneRow,
   isScenesApiConfigured,
@@ -126,6 +133,97 @@ export function mountEditorUI(
     }
   }
 
+  // --- 自定义模型 (model editor library + embedded) ----------------------
+  // Selecting a model places a `model_ref` with params.model = id. Cloud
+  // rows are fetched and embedded into the map on selection (maps stay
+  // self-contained). The section re-renders with refresh() so embedded
+  // entries stay in sync with the document.
+  const modelSection = document.createElement("div");
+  palette.appendChild(modelSection);
+  let cloudModels: Array<{ id: string; title: string; category: string }> = [];
+  if (isModelsApiConfigured()) {
+    void listModelRows()
+      .then((rows) => {
+        cloudModels = rows;
+        refresh();
+      })
+      .catch(() => {
+        setStatus(`模型库读取失败（不影响其他功能）`);
+      });
+  }
+  function renderModelSection(): void {
+    modelSection.innerHTML = "";
+    const h = document.createElement("div");
+    h.className = "cat";
+    h.textContent = "自定义模型";
+    modelSection.appendChild(h);
+    const embedded = doc.models();
+    const seen = new Set<string>();
+    const entries: Array<{ id: string; title: string; cloud: boolean }> = [];
+    for (const m of embedded) {
+      entries.push({ id: m.id, title: m.title, cloud: false });
+      seen.add(m.id);
+    }
+    for (const m of cloudModels) {
+      if (!seen.has(m.id)) entries.push({ id: m.id, title: m.title, cloud: true });
+    }
+    if (entries.length === 0) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.innerHTML = isModelsApiConfigured()
+        ? `还没有模型 — 去 <a href="/model.html" target="_blank">模型编辑器</a> 做一个`
+        : `云端未配置 — 可导入含 models 的地图 JSON`;
+      modelSection.appendChild(hint);
+      return;
+    }
+    for (const entry of entries) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pal-item";
+      btn.dataset.model = entry.id;
+      btn.textContent = `${entry.cloud ? "☁ " : ""}${entry.title}`;
+      btn.title = entry.cloud ? `${entry.id}（云端，点击会内嵌进地图）` : entry.id;
+      btn.addEventListener("click", () => {
+        const active =
+          editor.getPlaceType() === "model_ref" && editor.getPlaceParams()?.model === entry.id
+            ? null
+            : entry.id;
+        if (active === null) {
+          editor.setPlaceType(null);
+          refresh();
+          return;
+        }
+        const embeddedDef = doc.getModel(entry.id);
+        const finish = () => {
+          editor.setPlaceType("model_ref", { model: entry.id });
+          refresh();
+        };
+        if (!embeddedDef) {
+          void fetchModelRow(entry.id)
+            .then((row) => {
+              if (!row) {
+                setStatus(`模型不存在: ${entry.id}`);
+                return;
+              }
+              const parsed = safeParseModelDef(row.data);
+              if (!parsed.success) {
+                setStatus(`配方不合法: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
+                return;
+              }
+              doc.upsertModel(parsed.data as unknown as ModelDef);
+              setStatus(`已内嵌模型 ${entry.id} — 点地面摆放`);
+              finish();
+            })
+            .catch((err: unknown) => setStatus(`模型载入失败: ${String(err)}`));
+        } else {
+          finish();
+        }
+      });
+      modelSection.appendChild(btn);
+    }
+  }
+  renderModelSection();
+
   btnRot.addEventListener("click", () => {
     const id = editor.selection;
     if (!id) return;
@@ -221,6 +319,12 @@ export function mountEditorUI(
     if (!id) return;
     const e = doc.getEntity(id);
     if (!e) return;
+    // model_ref: the editable whitelist comes from the referenced ModelDef
+    // (numbers/enums/booleans the model author declared), not the catalog.
+    if (e.type === "model_ref") {
+      renderModelInspector(e.params?.model);
+      return;
+    }
     const defs = getCatalogEntry(e.type).paramDefs ?? [];
     if (defs.length === 0) return;
 
@@ -265,6 +369,75 @@ export function mountEditorUI(
     }
   }
 
+  /** Inspector rows for a model_ref entity, driven by its ModelDef params. */
+  function renderModelInspector(modelId: string | undefined): void {
+    if (!modelId) return;
+    const def = doc.getModel(modelId);
+    if (!def) return;
+    const e = editor.selection ? doc.getEntity(editor.selection) : undefined;
+    if (!e) return;
+    const modelParams = def.params ?? [];
+    if (modelParams.length === 0) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = `模型 ${modelId} 未声明参数（去 /model.html 给它加参数）`;
+      inspector.appendChild(hint);
+      return;
+    }
+    for (const p of modelParams) {
+      const wrap = document.createElement("label");
+      wrap.className = "insp-row";
+      const name = document.createElement("span");
+      name.textContent = p.label;
+      wrap.appendChild(name);
+      const current = (e.params as Record<string, unknown> | undefined)?.[p.key];
+      let control: HTMLInputElement | HTMLSelectElement;
+      if (p.type === "number") {
+        const num = document.createElement("input");
+        num.type = "number";
+        num.step = String(p.step);
+        num.min = String(p.min);
+        num.max = String(p.max);
+        num.value = String(typeof current === "number" ? current : p.default);
+        control = num;
+      } else if (p.type === "enum") {
+        const sel = document.createElement("select");
+        for (const opt of p.options) {
+          const o = document.createElement("option");
+          o.value = opt;
+          o.textContent = opt;
+          sel.appendChild(o);
+        }
+        sel.value = typeof current === "string" ? current : p.default;
+        control = sel;
+      } else {
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = typeof current === "boolean" ? current : p.default;
+        control = check;
+      }
+      control.addEventListener("change", () => {
+        const merged = { ...(e.params ?? {}), model: modelId } as EntityParams;
+        if (p.type === "number") {
+          merged[p.key] = Number((control as HTMLInputElement).value);
+        } else if (p.type === "boolean") {
+          merged[p.key] = (control as HTMLInputElement).checked;
+        } else {
+          merged[p.key] = (control as HTMLSelectElement).value;
+        }
+        doc.setParams(e.id, merged);
+        refresh();
+      });
+      wrap.appendChild(control);
+      inspector.appendChild(wrap);
+    }
+    // Jump-off link to retune the recipe itself.
+    const link = document.createElement("div");
+    link.className = "hint";
+    link.innerHTML = `模型配方: <a href="/model.html?modelId=${encodeURIComponent(modelId)}" target="_blank">${modelId}</a>（改动保存后重新摆放生效）`;
+    inspector.appendChild(link);
+  }
+
   function applyParam(def: ParamDef, control: HTMLInputElement | HTMLSelectElement): void {
     const id = editor.selection;
     const e = id ? doc.getEntity(id) : undefined;
@@ -302,21 +475,27 @@ export function mountEditorUI(
     const id = editor.selection;
     const place = editor.getPlaceType();
     const tool = editor.getPlaceTool();
+    const placeModel = place === "model_ref" ? editor.getPlaceParams()?.model : undefined;
 
     for (const btn of palette.querySelectorAll(".pal-item")) {
       const el = btn as HTMLButtonElement;
+      const modelActive = el.dataset.model !== undefined && el.dataset.model === placeModel;
       el.classList.toggle(
         "active",
-        el.dataset.type === place || (el.dataset.tool === "road" && tool === "road"),
+        modelActive || el.dataset.type === place || (el.dataset.tool === "road" && tool === "road"),
       );
     }
+
+    renderModelSection();
 
     if (!id) {
       selInfo.textContent = tool
         ? "道路画线：在地面按下拖动"
-        : place
-          ? `放置模式：${place}（点地面）`
-          : "未选中";
+        : placeModel
+          ? `放置模型：${placeModel}（点地面）`
+          : place
+            ? `放置模式：${place}（点地面）`
+            : "未选中";
       btnRot.disabled = true;
       btnDel.disabled = true;
     } else {
