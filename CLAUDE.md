@@ -289,7 +289,7 @@ create policy "anon update"   on public.scenes for update to anon using (true) w
 - **RLS 现状 = 匿名可读写**（用户拍板，v1 自用）。将来要收紧：drop 后两条 insert/update policy 即变只读。  
 - **没有 delete policy**：anon 删不掉行（DELETE 静默 0 行）。清行要走 Supabase Dashboard（Table Editor 手删）或 Management API token（`sbp_...`，用完 revoke）。
 - Management API 操作（远程执行 SQL）需要用户提供的 Personal Access Token（`sbp_...`，Dashboard → Account → Access Tokens 生成）；token 不进仓库、不进本文。
-- **models 表（模型编辑器库，2026-11-29 新增，SQL 由维护者在 Dashboard 执行）**：
+- **models 表（模型编辑器库，2026-11-29 已建立**：经 Management API + 用户提供的 Personal Access Token 远程执行下列 SQL；库内已有 `demo_tower` 种子配方）：
 
 ```sql
 create table public.models (
@@ -438,7 +438,7 @@ create policy "anon update"   on public.models for update to anon using (true) w
 - **P0–P5 + §15.1–15.5 + §15.6（模型编辑器 MVP）全部完成。** 五条闭环验收实测通过；AI 出图管道已实弹打通过全链路。云端（Supabase `llywuqhguvcscfpnldhm`）已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置回退内置 fixture。  
 - **云端现有八张图**：`demo_block`（演示街区，30 实体）、`ai_block_01`（AI 环路街区，41 实体）、`ai_town_center_01`（环路+主街小镇中心，93 实体）、`ai_downtown_01`（双街网格中心区，86 实体）、`ai_lakeside_park_01`（湖畔公园蜿蜒步道，62 实体）、`ai_suburb_culdesac_01`（郊区死胡同住宅区，79 实体）、`ai_city_district_01`（三横三纵大城区 **253 实体，现有最大图**）、`ai_model_demo_01`（模型编辑器演示：内嵌参数化塔楼配方，双实例 floors=2/4）——后六张为 2026-11-29 管道/模型实弹产物。地图总入口：`/list.html`。  
 - 编辑器全功能：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除（**删路自动重排四邻，一步撤销**；palette 压路同样重排）、Inspector 改 params、导入/导出 JSON、云端保存/加载、撤销/重做（Ctrl+Z/Y）、✨智能道路画线（自动选型+四邻重排）、自定义模型摆放（palette「自定义模型」→ Inspector 出模型参数表单）。  
-- **模型编辑器**：`/model.html`（`?modelId=` 载入库中模型）。原语五件套、参数绑定、实时预览、撤销、导出导入、云端库。**待办**：models 云表 SQL（§9.1）未执行前模型库列表报错（内嵌/离线不受影响）。  
+- **模型编辑器**：`/model.html`（`?modelId=` 载入库中模型）。原语五件套、参数绑定、实时预览、撤销、导出导入、云端库（models 表已建，库内有 `demo_tower` 种子）。  
 - Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。列表页：`/list.html`（试玩/编辑直达）。  
 - 格式契约：`validateMap()`（schema + cell-overlap + 道路连通性）= AI 出图把关入口；游戏侧加载参考 `loadSceneFromData`。  
 - 质量门：`npm run typecheck`（src + scripts 双 tsconfig）/ `npm run test:schema` / `npm run build` 三绿；改动提交前必须三绿。  
