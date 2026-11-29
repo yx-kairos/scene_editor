@@ -8,11 +8,9 @@
 
 ## 0. 一句话目标
 
-做一个**浏览器里的、以固定规格零件拼城市地图的编辑器 + 运行时加载器**。  
-地图只存 **id**；玩的时候**联网拉 JSON**；客户端用代码工厂把场景现场生成。  
-包体小，地图可无限换，不重新发版。
-
-与旧项目 `dream`（回廊游戏）**完全独立**，互不引用、不迁代码。
+做一个**浏览器里的、以固定规格零件拼城市地图的编辑器**，以及它产出的**地图格式契约（SceneJSON）**。  
+**本项目不是游戏**：地图只存意图（id + 格子 + 朝向 + 白名单 params），几何由代码工厂现场生成；任何游戏（本项目之外）按 §4 的契约加载地图——联网凭 mapId 拉 JSON，或离线直接读 JSON 文件，双支持。  
+主生产方式是 **AI 批量出图**（LLM 产格子序列 → `validateMap` 校验 → 编辑器微调），人把控细节。
 
 ---
 
@@ -20,15 +18,15 @@
 
 | 项 | 决定 |
 | --- | --- |
-| 产物 | ① 地图编辑器（人/AI 搭城）② 运行时加载器（按 mapId 拉 JSON 生成场景） |
+| 定位 | **地图编辑器 + 地图格式契约**。本项目不是游戏；游戏按 §4 契约加载地图（联网 mapId / 离线 JSON 双支持）。仅自己使用，公开分享非目标 |
+| 地图生产 | **AI 批量出图为主**（LLM → 格子序列 → `validateMap` 把关），编辑器人工把控细节为辅 |
 | 地图数据 | **只存意图 JSON**（type + 格子坐标 + 朝向 + 白名单 params）。禁止存顶点、贴图二进制、完整 SceneSerializer / .babylon 当关卡 |
 | 几何来源 | **代码工厂**按固定规格生成；不依赖大体积 GLB 城市包作为主路径 |
 | 规格策略 | **固定规格 + 网格吸附**（见 §5）。不做连续自由缩放的「捏泥巴」建模 |
-| 联网 | 主路径：客户端只持 **mapId** → 请求服务端 → 得 SceneJSON → 生成。包内留 1 张最小兜底图防断网 |
-| 后端 | **Supabase**（Postgres `jsonb` 存场景）。玩家个人进度若以后要有，仍本地；本仓库先只管「已发布地图」 |
-| 第一垂直切片 | **城市道路 + 简单建筑块 + 少量街道道具**，能拼出一小段可走街道 |
-| 交互 | 零件可带行为（灯、触发器等），行为由类型注册表挂接；第一期以「能摆、能导出、能加载」为闭环，复杂玩法后接 |
-| 平台 | PC 浏览器优先；WebGL2；不做原生 App |
+| 联网 | 编辑器/加载器只持 **mapId** → Supabase → SceneJSON。包内留 1 张兜底图防断网 |
+| 后端 | **Supabase**（Postgres `jsonb`）。v1 匿名可读写、无账号系统（RLS 收紧留给以后） |
+| 交互数据 | `trigger_box.action`、`prop_streetlight.lit` 等只是**数据**；行为由**消费方游戏**自行解释，本项目不做行为系统 |
+| 平台 | PC 浏览器优先；WebGL2；不做原生 App；暂不上线部署 |
 | 分支 | 只保留 `main` |
 
 ---
@@ -238,9 +236,10 @@ public/
 
 - **相机：** 轨道相机俯视为主，可降至近地；编辑态不强制第一人称。  
 - **选择：** 点击 mesh → 高亮 → Gizmo 显示。  
-- **变换：** 仅平移（吸附格）+ 旋转（90°）；第一期**关闭缩放 Gizmo**。  
+- **变换：** 仅平移（吸附格）+ 旋转（90°）；第一期**关闭缩放 Gizmo**（Y 轴箭头也隐藏，网格编辑纯 2D）。  
+- **智能道路工具（✨ 画线）：** 激活后在地面按下拖动，逐格铺路；每格按邻居接口掩码自动选型（`pickRoadType`）并自动换 rotY，**四邻自动重排**以保证接口互接；整条笔画合并为**一步撤销**。  
+- **撤销/重做：** 快照式命令栈（上限 100），覆盖放置/删除/移格/旋转/参数/导入/云端替换；`Ctrl+Z` / `Ctrl+Y`（或 `Ctrl+Shift+Z`）。  
 - **面板：** 零件列表（按分类）、当前实例 params、导出 JSON、保存到云（mapId）、从云加载。  
-- **撤销：** 第一期可做简单命令栈（放置/删除/移格）；可第二期再做。  
 - **真相：** 内存中的 `SceneJSON`；mesh 的 `metadata.entityId` 指回实例 id。
 
 ---
@@ -322,7 +321,7 @@ create policy "read published"
 | **P4** | Supabase 表 + getById + 编辑器保存（published） | 仅 mapId 冷启动加载成功 |
 | **P5** | 只读 Play 模式；断网走 fixture | 闭环演示可录屏 |
 
-之后才做：撤销栈、多格建筑、Prefab 组合件、AI 铺路 API、Havok 行走等。
+之后才做：多格建筑、Prefab 组合件、AI 出图管道（LLM → 格子序列 → validateMap）、chunk 烘焙装配、地图列表页。~~Havok 行走~~ 已移出本项目（不是游戏，见 §1）。
 
 ---
 
@@ -330,7 +329,23 @@ create policy "read published"
 
 - **2026-11-28** 新仓库 `scene_editor` 与 `dream` 剥离；主路径为 mapId 联网拉 JSON；固定 16m 格；城市零件 v0 如上；技术栈 Babylon 9 + Vite + TS strict + Zod + Supabase；自研薄编辑器 + 官方 GizmoManager；不采用桌面 Babylon Editor / 不以 GLB 城市场景为关卡主格式。  
 - **2026-11-28** 参数策略：固定规格，不连续自由缩放。  
-- **2026-11-28** 文档政策：仅 `CLAUDE.md` 一份权威说明。
+- **2026-11-28** 文档政策：仅 `CLAUDE.md` 一份权威说明。  
+- **2026-11-29** 道路工厂重写为**接口驱动**：目录登记四向接口（`Connections`，本地 N/E/S/W），几何 = 中心垫 + 每个接口方向的沥青臂 + 未连接边的活水/人行道带 + 直通轴中心标线（十字路口不画标线）。转角/T/十字不再是"直路+补丁"。  
+- **2026-11-29** 图层规则：目录新增 `layer`（base/overlay）。base（路/地/楼）每格最多一个，编辑器放置同格 base 自动替换；overlay（道具/逻辑）可与 base 共存。  
+- **2026-11-29** 重复实体 id 校验收敛进 Zod schema（`superRefine`），导入/加载/导出共用同一校验入口。  
+- **2026-11-29** 材质缓存按 Babylon Scene 实例隔离（WeakMap），实体网格 dispose 不再连带 dispose 共享材质（该 bug 曾导致删除一个零件后所有同材质零件失效）。  
+- **2026-11-29** 修复 `scene.pick` 全部 miss 的隐藏 bug：`sideEffects.ts` 缺 `@babylonjs/core/Culling/ray` 副作用导入；Vite `optimizeDeps.include` 预打包全部依赖，避免中途新增依赖触发二次优化污染浏览器 chunk 缓存（曾致双 Babylon 实例/材质全挂/黑屏）。  
+- **2026-11-29** 编辑器 Gizmo 关闭 Y 轴（`yGizmo.isEnabled=false`），网格编辑纯 2D；`EditorHost.dispose` 负责移除 pointer observer。  
+- **2026-11-29** P3–P5 闭环完成：Inspector 按目录 `paramDefs` 自动生成表单；Supabase `scenesApi`（fetchSceneRow/saveSceneRow，env 缺失时报错并由调用方回退 fixture）；Play 模式 `?mode=play&mapId=xxx` 只读加载，云端失败回退内置 `demo_block.json`。  
+- **2026-11-29** fixture 街区重排为完全连通的路网，`test-schema.ts` 增加相邻接口匹配断言（每个接口必须与邻居的对应接口互接，仅 `road_end` 允许断头），防止回归。  
+- **2026-11-29** Supabase 已联调通过（项目 `llywuqhguvcscfpnldhm`，凭据在本地 `.env`，已 gitignore）：`scenes` 表 + RLS 建立；**写入策略决策：v1 开匿名可写**（insert/update 对 anon 开放），任何人拿到 mapId 可改图，收窄留给 Auth 阶段。闭环第 4 条验收实测通过：编辑器保存 → 落库 → 仅凭 mapId 在 Play/编辑器双端拉回生成（通过云端改 `data` 内字段验证非本地 fixture）。  
+- **2026-11-29** **撤销/重做**落地：`SceneDocument` 快照栈（上限 100，`openUndoFrame/closeUndoFrame` 把整条笔画合并为一步），覆盖全部编辑操作与导入/云端替换。  
+- **2026-11-29** **智能道路工具**落地：`catalog/autoTile.ts` 纯函数 `pickRoadType(mask)`（16 种接口掩码全覆盖，`test-schema.ts` 逐一断言），编辑器拖动画线 + 四邻自动重排；这是 §11「AI 铺路 API」的地基——后续 AI 生成只需产出格子序列。  
+- **2026-11-29** 已知限制：手动删除道路后其邻居不自动重排（只保留形状）；撤销能兜底。  
+- **2026-11-29** **项目定位收窄**：本仓库只是地图编辑器 + 格式契约，不做游戏、不做行为系统（`action`/`lit` 只是数据，由消费方游戏解释）；不上线部署（deploy workflow 已删）；仅自己使用。  
+- **2026-11-29** **大地图渲染方案调研结论**：现有「JSON 意图 + 代码工厂」架构**不用换**。渲染层加装配策略即可——编辑态保持独立 mesh（拾取/选中需要，几十~几百实体流畅）；Play 态/大图按 chunk（如 8×8 格）把工厂产物烘焙合并（merge）成少量大 mesh：静态几何合并比 thin instances 略快、且按 chunk 分区保留视锥剔除（thin instances 是一整个大对象会杀掉剔除，且不支持拾取）。触发条件：实体数超阈值（如 500）或进入 Play 模式。  
+- **2026-11-29** **title 双存约定**：`scenes` 行的 `title` 列是**冗余索引**（给列表页免拉大 JSON 用），真相永远是 `data.title`；保存时双写一致，读取以 `data` 为准，手改数据库列不算数。  
+- **2026-11-29** **格式契约可执行化**：`core/scene/validate.ts` 导出 `validateMap()`——schema + 道路接口连通性（互接、仅 road_end 允许断头）一站式校验，返回带 code 的 issue 列表供 AI 出图循环消费；`npm run test:schema` 已覆盖正反用例。
 
 ---
 
@@ -341,7 +356,8 @@ create policy "read published"
 | 工厂与编辑器两套坐标 | 统一「格中心 + GRID」；单测锁死 |
 | params 膨胀 | Zod 白名单；拒绝未知键 |
 | Free 项目闲置暂停 | 文档注明；关键图可同时留 fixture |
-| 过早做玩法/物理 | 严格按 §11 阶段 |
+| 大地图 draw call 爆炸 | 每实体多 mesh，仅够编辑态规模；Play/大图走 chunk 烘焙装配（§12 决策），触发阈值 500 实体 |
+| AI 出图不合法 | `validateMap()` 把关；schema 拒未知键、连通性拒绝断头/错接 |
 | 大文件进仓库 | 禁止提交二进制大地图；JSON 可提交 fixtures |
 
 **红线：** 不把完整顶点缓冲写进 SceneJSON；不在未登记 type 的情况下「临时」在 Loader 里写特殊分支长期留存；不把密钥写进仓库。
@@ -350,6 +366,10 @@ create policy "read published"
 
 ## 14. 当前状态
 
-- 仓库已建，本文为初始蓝图。  
-- 代码尚未脚手架。  
-- 下一步：执行 **P0**（工程 + schema + fixture 加载）。
+- **P0–P5 全部完成，五条闭环验收全部实测通过（2026-11-29）**。Supabase 云端已接通：保存 → 落库 → 仅凭 mapId 双端拉回；断网/未配置时回退内置 fixture。  
+- 编辑器：摆放（同格 base 自动替换）、点选、Gizmo 平移吸附（无 Y 轴）、R 旋转、Del 删除、Inspector 改 params、导入/导出 JSON、云端保存/加载、**撤销/重做（Ctrl+Z/Y）**、**✨智能道路画线（自动选型+邻居重排）**。  
+- Play：`?mode=play&mapId=xxx`，云端优先、断网兜底。  
+- 格式契约：`validateMap()` 可执行校验（schema + 道路连通性），AI 出图管道的把关入口；游戏侧按 §4 + `loadSceneFromData` 参考实现加载。  
+- 测试：`npm run test:schema` 覆盖 schema 合法/非法 + fixture 连通性（经 validateMap）+ autoTile 全掩码 + validateMap 正反用例；`npm run build` 通过。  
+- 暂不上线部署；RLS 匿名可写（见 §12），收紧留给需要时。  
+- 下一步候选（按定位排序）：**AI 出图管道**（LLM prompt + 格子序列 → validateMap 回路）、大地图 chunk 烘焙装配、多格建筑（需要时）、地图列表页（自用）、「bldg_shop」等新零件（只改 catalog + factory）。
